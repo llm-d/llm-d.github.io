@@ -18,6 +18,7 @@ authors:
   - niliguy-ibm
   - maroonayoub-rh
   - robertshaw-rh
+  - abdullahgharaibeh-google
 tags: [blog, inference, agentic-inference, long-context, large-models, kv-cache, disaggregation, vllm, mori]
 ---
 
