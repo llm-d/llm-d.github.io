@@ -211,3 +211,8 @@ gke:
   label: GKE
   permalink: /gke
   description: Google Kubernetes Engine deployments and benchmarks
+
+tpu:
+  label: TPU
+  permalink: /tpu
+  description: Google Cloud TPU inference serving and optimization
