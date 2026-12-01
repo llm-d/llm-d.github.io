@@ -592,11 +592,11 @@ gyliu513:
 
 prateekkumar:
   name: Prateek Kumar
-  title: Senior Member Technical Staff, AMD AI Group
+  title: AMD
+  url: https://www.linkedin.com/in/prateek1709/
   image_url: https://avatars.githubusercontent.com/u/85689959?v=4
   socials:
     linkedin: prateek1709
-    github: https://github.com/PrateekKumar1709
 
 xiyue:
   name: Xiyue Yu
@@ -809,3 +809,119 @@ rainj-me:
   image_url: https://avatars.githubusercontent.com/u/96632942?v=4
   socials:
     github: https://github.com/rainj-me
+
+shikhapatel:
+  name: Shiksha Patel
+  title: AMD
+  url: https://www.linkedin.com/in/shikshap/
+  email: shiksha.patel@amd.com
+  image_url: /img/blogs/shiksha-patel.jpg
+  socials:
+    linkedin: shikshap
+
+vincentcave:
+  name: Vincent Cave
+  title: AMD
+  url: https://www.linkedin.com/in/vcave/
+  email: Vincent.Cave@amd.com
+  image_url: https://github.com/vcave.png
+  socials:
+    linkedin: vcave
+
+ravigupta:
+  name: Ravi Gupta
+  title: AMD
+  url: https://www.linkedin.com/in/ravi-g-a717b157/
+  email: ravi.gupta@amd.com
+  image_url: /img/blogs/ravi-gupta.jpg
+  socials:
+    linkedin: ravi-g-a717b157
+
+anshuraina:
+  name: Anshu Raina
+  title: AMD
+  url: https://rocm.blogs.amd.com/authors/anshu-raina.html
+  email: Anshu.Raina@amd.com
+  image_url: /img/blogs/anshu-raina.jpg
+  socials:
+    linkedin: anshu-raina
+
+nitinsingh:
+  name: Nitin Singh
+  title: AMD
+  url: https://www.linkedin.com/in/nitin-singh-31674564/
+  image_url: https://github.com/nitsingh2.png
+  socials:
+    linkedin: nitin-singh-31674564
+
+chaitanyalolla:
+  name: Chaitanya Lolla
+  title: AMD
+  url: https://www.linkedin.com/in/chaitanyasrikrishna/
+  image_url: https://github.com/lcskrishna.png
+  socials:
+    linkedin: chaitanyasrikrishna
+
+aswinmathews:
+  name: Aswin Mathews
+  title: AMD
+  url: https://www.linkedin.com/in/aswin-john-mathews/
+  image_url: /img/blogs/aswin-mathews.jpg
+  socials:
+    linkedin: aswin-john-mathews
+
+onilgunawardana:
+  name: Onil Gunawardana
+  title: AMD
+  url: https://rocm.blogs.amd.com/authors/onil-gunawardana.html
+  image_url: https://rocm.blogs.amd.com/_static/Onil-Gunawardana.jpg
+  socials:
+    linkedin: onilgunawardana
+
+pengsun:
+  name: Peng Sun
+  title: AMD
+  url: https://rocm.blogs.amd.com/authors/peng-sun.html
+  image_url: /img/blogs/peng-sun.jpg
+  socials:
+    linkedin: pengsun86
+
+emadbarsoum:
+  name: Emad Barsoum
+  title: AMD
+  url: https://rocm.blogs.amd.com/authors/emad-barsoum.html
+  image_url: https://rocm.blogs.amd.com/_static/emad-barsoum.jpeg
+  socials:
+    linkedin: ebarsoum
+
+niliguy-ibm:
+  name: Nili Guy
+  title: IBM Research
+  url: https://www.linkedin.com/in/nilig/
+  image_url: /img/blogs/niliguy.webp
+  socials:
+    linkedin: nilig
+
+maroonayoub-rh:
+  name: Maroon Ayoub
+  title: Red Hat
+  url: https://www.linkedin.com/in/v-maroon/
+  image_url: /img/blogs/maroonayoub.webp
+  socials:
+    linkedin: v-maroon
+
+robertshaw-rh:
+  name: Robert Shaw
+  title: Red Hat
+  url: https://www.linkedin.com/in/robert-shaw-1a01399a/
+  image_url: https://avatars.githubusercontent.com/u/114415538?v=4
+  socials:
+    linkedin: robert-shaw-1a01399a
+
+abdullahgharaibeh-google:
+  name: Abdullah Gharaibeh
+  title: Google
+  url: https://www.linkedin.com/in/abdullah-gharaibeh-422996b/
+  image_url: https://avatars.githubusercontent.com/u/40361897?v=4
+  socials:
+    linkedin: abdullah-gharaibeh-422996b
