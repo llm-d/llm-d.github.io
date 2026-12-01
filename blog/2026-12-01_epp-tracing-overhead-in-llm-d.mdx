@@ -2,7 +2,7 @@
 title: "What Does Tracing Cost the EPP? Measuring OpenTelemetry Overhead in llm-d"
 description: "A load study of Endpoint Picker tracing in llm-d v1.0.0: off, 1%, 10%, and 100% sampling on a simulated pool and on live vLLM, plus a simulator sweep that adds 0% and 50%. Where the overhead comes from, how we measured it, what we found, and how to run tracing in production."
 slug: epp-tracing-overhead-in-llm-d
-date: 2026-11-09T09:00
+date: 2026-12-01T09:00
 
 authors:
   - albertoperdomo2
@@ -39,7 +39,7 @@ This post describes how we measured that cost on llm-d v1.0.0. We ran the EPP wi
 
 When `router.tracing.enabled` is true, the EPP installs an OpenTelemetry tracer provider with a parent-based trace-ID ratio sampler and a batch span processor that exports over OTLP/gRPC. In the chart, the sampler and ratio are `router.tracing.sampling.sampler` and `router.tracing.sampling.samplerArg`, which default to `parentbased_traceidratio` and `0.1`.
 
-For a traced request in this study, the EPP v1.0.0 produced nine spans. The `request` span contains `request_orchestration`, which contains `tokenize` and one `run_scheduler_profile` subtree. That subtree holds `filter_endpoints` with its `filter_prefix_cache_affinity` child, `scoring` with one `scorer.<type>` child per configured scorer, and `pick_endpoints`. Spans carry `llm_d.*` and `gen_ai.*` attributes such as endpoint counts, score statistics, and the request model.
+For a traced request in this study, the EPP v1.0.0 produced nine spans with the optimized-baseline scheduling configuration, which uses the prefix-cache-affinity filter and a single scorer, `token-load-scorer`. The `request` span contains `request_orchestration`, which contains `tokenize` and one `run_scheduler_profile` subtree. That subtree holds `filter_endpoints` with its `filter_prefix_cache_affinity` child, `scoring` with one `scorer.<type>` child per configured scorer, and `pick_endpoints`. The count depends on the configuration: each additional scorer adds a span, and the router's built-in default configuration has three scorers. Spans carry `llm_d.*` and `gen_ai.*` attributes such as endpoint counts, score statistics, and the request model.
 
 The cost of that instrumentation arrives at three points:
 
@@ -106,7 +106,7 @@ We report only runs that completed with zero failed requests. That includes ever
 
 ### Verifying the sampling ratio
 
-Configured sampling is not proof of effective sampling, so we compared Collector span counts with EPP request counts over the same window. A fully traced request produced about nine spans. Relative to that, the primary runs recorded 0.96% to 1.03% at the 1% setting and 9.94% to 10.09% at the 10% setting. Across the sweep stages, the 50% setting recorded 48.7% to 51.1%, and tracing off and 0% recorded no spans. The Collector refused no spans and reported no failed exports. One primary tracing-off run has no Collector series, so its zero is not confirmed.
+Configured sampling is not proof of effective sampling, so we compared Collector span counts with EPP request counts over the same window. With this study's configuration, a fully traced request produced about nine spans. Relative to that, the primary runs recorded 0.96% to 1.03% at the 1% setting and 9.94% to 10.09% at the 10% setting. Across the sweep stages, the 50% setting recorded 48.7% to 51.1%, and tracing off and 0% recorded no spans. The Collector refused no spans and reported no failed exports. One primary tracing-off run has no Collector series, so its zero is not confirmed.
 
 ## End-to-end results
 
@@ -276,7 +276,7 @@ sum(increase(llm_d_epp_request_total{
 }[WINDOW]))
 ```
 
-The result is spans per request. Measure it once at 100% to get the number of spans per fully traced request, which was about nine in this study, then divide the value at your production ratio by it. The normalized result should be close to the configured `samplerArg`. A value much higher than configured means upstream components are sending sampled trace context, and the EPP is following it. If the Collector also receives spans from other components, restrict the query to the EPP's spans, for example with a Collector pipeline per service.
+The result is spans per request. Measure it once at 100% to get the number of spans per fully traced request in your own configuration, which was about nine in this study but changes with the configured filters and scorers, then divide the value at your production ratio by it. The normalized result should be close to the configured `samplerArg`. A value much higher than configured means upstream components are sending sampled trace context, and the EPP is following it. If the Collector also receives spans from other components, restrict the query to the EPP's spans, for example with a Collector pipeline per service.
 
 ### What to watch
 
@@ -332,9 +332,10 @@ The [Distributed Tracing guide](/docs/operations/observability/tracing) covers C
 
 This study answers the question for the default inference-scheduling path with one EPP replica on v1.0.0. The open items are:
 
-- **Cleaner comparisons.** A randomized run order and a pinned EPP node, with more live repetitions, would put tighter bounds on the 10% result.- **Finer scheduler buckets.** Buckets below 100 microseconds would make it possible to measure the median scheduling decision directly.
+- **Cleaner comparisons.** A randomized run order and a pinned EPP node, with more live repetitions, would put tighter bounds on the 10% result.
+- **Finer scheduler buckets.** Buckets below 100 microseconds would make it possible to measure the median scheduling decision directly.
 - **Garbage-collection attribution.** A tracing-off CPU and heap profile would show how much of the 100% CPU increase comes from allocation and garbage collection.
-- **Heavier scheduling paths.** Precise prefix-cache scoring and P/D disaggregation add spans per request (`produce_precise_prefix_cache`, `index_lookup`, `pick_disagg_profile`) and, on the precise path, an HTTP call to the engine's render endpoint inside the trace. The per-request tracing cost there is likely higher than on the path measured here.
+- **Heavier scheduling paths.** Precise prefix-cache scoring and P/D disaggregation add spans per request (`produce_precise_prefix_cache`, `match_block_keys`, and `index_walk` with the default in-memory KV-block index, and `pick_disagg_profile`). Precise scoring also requires the vLLM tokenizer backend, which adds an HTTP call to the engine's render endpoint inside the trace. The per-request tracing cost there is likely higher than on the path measured here.
 - **Higher load.** Rates above 400 requests/s, and streaming at concurrency 128.
 - **Collector and backend cost.** The EPP is one part of the cost of tracing. The Collector and the trace store scale with sampled request rate and need their own measurements.
 
