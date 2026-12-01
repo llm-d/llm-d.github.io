@@ -324,7 +324,7 @@ The procedure is:
 4. Collect the Prometheus queries from `metrics/prometheus.md` over the benchmark window, including the span-count check.
 5. Uninstall the EPP and install the next variant. For profiles, add `deployments/tracing/pprof.values.yaml` to the 100% variant, start the same load, and run `pprof/collect.sh` after 60 seconds.
 
-That study pins EPP v0.10.0 and simulator v1.2.0. The runs in this post used the versions listed under [Topology](#topology) and three runs per configuration.
+That study's manifests pin EPP v0.10.0 and simulator v1.2.0. The runs in this post used the versions listed under [Topology](#topology) and three runs per configuration.
 
 The [Distributed Tracing guide](/docs/operations/observability/tracing) covers Collector and backend setup for regular deployments.
 
