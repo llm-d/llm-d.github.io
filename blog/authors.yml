@@ -656,10 +656,9 @@ ronenkat:
 
 sambatschelet:
   name: Sam Batschelet
-  title: <title>
-  image_url: /img/blogs/sambatschelet.webp
+  title: Red Hat
   socials:
-    github: <github>
+    github: https://github.com/hexfusion
 
 xiahua:
   name: Xia Hua
