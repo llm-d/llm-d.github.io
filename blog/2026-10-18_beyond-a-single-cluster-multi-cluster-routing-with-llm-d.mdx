@@ -8,6 +8,8 @@ authors:
   - mohammadnassar
   - ronenkat
   - sambatschelet
+  - etailevran
+  - kfirtoledo
 
 tags: [blog, multi-cluster, scheduling, inference]
 ---
@@ -37,23 +39,25 @@ This layered routing model enables enterprises to begin combining local and remo
 
 Multi-Cluster Routing enables several deployment patterns that are becoming increasingly common in production inference environments.
 
-**Multi-Region Deployments:** Inference infrastructure is often distributed geographically to reduce latency, address locality requirements, and improve resilience. Multi-Cluster Routing enables requests to be routed across regional deployments while presenting a single serving interface.
+**Multi-Region Deployments:** Inference infrastructure is often distributed geographically to reduce latency, address locality requirements, and improve resilience. Requests can be routed across regional deployments behind a single serving interface.
 
-**Capacity Expansion:** Organizations frequently outgrow a single cluster, e.g., lack of hardware availability, limitations on power and cooling. Multi-Cluster Routing allows additional llm-d deployments to be added as independent serving pools while remaining accessible through a unified routing layer.
+**Capacity Expansion:** Organizations frequently outgrow a single cluster, for example when hardware, power or cooling runs out. Additional llm-d deployments can join as independent serving pools behind the same entry point.
 
-**Heterogeneous Infrastructure:** Organizations typically operate multiple hardware generations, and different clusters may be built around different generations of GPUs or accelerators, cost profiles, or workload requirements. For example, one cluster may host large frontier models on top of the line GPUs, while another serves smaller workloads on legacy hardware. Multi-Cluster Routing provides a framework for managing these resources as part of a unified serving platform.
+**Heterogeneous Infrastructure:** Organizations typically operate multiple hardware generations, and different clusters may be built around different generations of GPUs or accelerators, cost profiles, or workload requirements. For example, one cluster may host large frontier models on top-of-the-line GPUs, while another serves smaller workloads on legacy hardware. Multi-Cluster Routing lets them serve as one platform.
 
-**Operational Isolation:** Teams often require independent operational boundaries for ownership, compliance, security, or lifecycle-management reasons. Multi-Cluster Routing allows independent deployments to remain autonomous while still participating in a shared inference fabric.
+**Operational Isolation:** Teams often require independent operational boundaries for ownership, compliance, security, or lifecycle-management reasons. Each deployment stays autonomous while serving behind the shared entry point.
+
+**Agentic and Multi-Turn Serving:** Agents and chat sessions send many requests that share a growing context. Keeping each session on one cluster lets every turn reuse that cluster's prefix cache, and the session moves only when its cluster is overloaded or unavailable.
 
 ## Adding Multi-Cluster Routing
 
-The llm-d router hub faces new challenges when picking clusters. Cluster-level decisions need to consider factors such as network latency, regional placement, and available capacity across deployments, while endpoint selection continues to focus on choosing the best serving instance within a cluster.
+The Router Hub faces new challenges when picking clusters. Cluster-level decisions need to consider factors such as network latency, regional placement, and available capacity across deployments, while endpoint selection continues to focus on choosing the best serving instance within a cluster.
 
 As part of its emerging multi-cluster capabilities, llm-d introduces the Router Hub, a new deployment option that enables cluster-level routing across independent deployments. Rather than extending a single router across multiple clusters, llm-d adds a dedicated global routing layer responsible for cluster selection.
 
-The llm-d router hub acts as a global routing layer for distributed inference deployments. It evaluates available serving clusters and determines where a request should go. Once a cluster is selected, the request is forwarded to that cluster's local llm-d router, which performs endpoint selection exactly as it would in a traditional deployment. This allows existing llm-d routing and scheduling mechanisms to remain unchanged within each cluster while extending routing across the broader deployment.
+The Router Hub evaluates the available serving clusters and determines where a request should go. Once a cluster is selected, the request is forwarded to that cluster's local llm-d router, which performs endpoint selection exactly as it would in a traditional deployment. This allows existing llm-d routing and scheduling mechanisms to remain unchanged within each cluster while extending routing across the broader deployment.
 
-This creates a clear separation between two different scheduling problems. The llm-d router hub determines how to best utilize distributed inference capacity across clusters, while the local router focuses on selecting the most appropriate serving endpoint within the chosen vLLM or SGLang deployment.
+This creates a clear separation between two different scheduling problems. The Router Hub determines how to best utilize distributed inference capacity across clusters, while the local router focuses on selecting the most appropriate serving endpoint within the chosen vLLM or SGLang deployment.
 
 The architectural approach supports the clear separation of cluster operations and distinct failure domains, and simplifies multi-cluster management. In addition, with Multi-Cluster Routing, cluster selection becomes part of the scheduling process, allowing llm-d to evaluate clusters before endpoint selection begins. This establishes the foundation for a distributed scheduling framework capable of operating across an entire fleet of inference deployments.
 
@@ -61,6 +65,16 @@ The architectural approach supports the clear separation of cluster operations a
   <img src="/img/blogs/multi-cluster-routing/router-hub-scheduling.webp" alt="A request enters the llm-d Router Hub from above and passes a filter, a scorer that reads metrics from clusters A, B and C, and a picker; the hub then sends it to one of the three clusters" style={{width: '85%', height: 'auto'}} />
   <p style={{fontSize: '0.9em', marginTop: '8px'}}><em>Figure 2. Inside the Router Hub, clusters go through the same filter, score and pick steps that endpoints go through inside a cluster, with each cluster's metrics feeding the scorer.</em></p>
 </div>
+
+What the Router Hub optimizes depends on the plugins it runs. The Multi-Cluster Routing guide covers three hub policies:
+
+* **Cluster load:** scorers rank clusters by the KV-cache utilization and queue depth each cluster reports.
+* **Observed latency:** a scorer predicts each cluster's time to first token from the responses the hub already relays, without reading cluster metrics.
+* **Session affinity with failover:** the hub spreads new sessions across the clusters, with larger clusters taking more of them, then keeps each session on the cluster it started on, so every turn reuses that cluster's prefix cache. A session moves only when its cluster is full (it then stays on the new one) or goes down.
+
+In a 3-hour test with multi-tenant agentic traffic, session affinity cut the median time to first token from 3.0 to 1.1 s, compared with a hub without it.
+
+To try it, the clusters themselves do not change: each keeps its standard llm-d router, and the Router Hub is one more llm-d router, configured with the experimental multi-cluster plugins and the list of clusters it can reach. Because the Router Hub is an llm-d router, it inherits the router's other features: flow control and priorities, metrics, and replicas for high availability. Traffic between the hub and the clusters can use mutual TLS, configured in Envoy.
 
 The experimental Multi-Cluster [Routing guide](https://github.com/llm-d/llm-d/pull/2600/) (available in llm-d github) shows how to deploy two llm-d inference pools across two Kubernetes clusters and route requests between them using the llm-d Router Hub. It includes a complete example showing cluster registration, routing-policy configuration, and traffic verification across serving clusters.
 
