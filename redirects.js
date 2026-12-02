@@ -77,7 +77,7 @@ const redirects = [
     ['architecture/advanced/autoscaling', 'architecture/autoscaling'],
     ['architecture/advanced/autoscaling/keda-epp', 'architecture/autoscaling/keda-epp'],
     ['architecture/advanced/autoscaling/slo-aware-keda', 'architecture/autoscaling/slo-aware-keda'],
-    ['architecture/advanced/autoscaling/wva', 'architecture/autoscaling/wva'],
+    ['architecture/advanced/autoscaling/wva', 'architecture/autoscaling'],
     ['architecture/advanced/batch', 'architecture/batch'],
     ['architecture/advanced/batch/batch-gateway', 'architecture/batch/batch-gateway'],
     ['architecture/advanced/batch/async-processor', 'architecture/batch/async-processor'],
