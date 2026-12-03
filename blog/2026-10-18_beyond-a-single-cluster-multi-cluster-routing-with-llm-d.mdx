@@ -76,7 +76,7 @@ In a 3-hour test with multi-tenant agentic traffic, session affinity cut the med
 
 To try it, the clusters themselves do not change: each keeps its standard llm-d router, and the Router Hub is one more llm-d router, configured with the experimental multi-cluster plugins and the list of clusters it can reach. Because the Router Hub is an llm-d router, it inherits the router's other features: flow control and priorities, metrics, and replicas for high availability. Traffic between the hub and the clusters can use mutual TLS, configured in Envoy.
 
-The experimental Multi-Cluster [Routing guide](https://github.com/llm-d/llm-d/pull/2600/) (available in llm-d github) shows how to deploy two llm-d inference pools across two Kubernetes clusters and route requests between them using the llm-d Router Hub. It includes a complete example showing cluster registration, routing-policy configuration, and traffic verification across serving clusters.
+The experimental Multi-Cluster [Routing guide](https://github.com/llm-d/llm-d/tree/main/guides/multi-cluster-routing) shows how to deploy two llm-d inference pools across two Kubernetes clusters and route requests between them using the llm-d Router Hub. It includes a complete example showing routing-policy configuration and traffic verification across serving clusters.
 
 ## Looking Ahead
 
