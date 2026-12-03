@@ -23,9 +23,9 @@ This post describes how we measured that cost on llm-d v1.0.0. We ran the EPP wi
 
 :::tip Blog key takeaways
 
-- **10% sampling showed no measurable client-side cost.** Throughput and client latency at 10% overlapped tracing off on both the simulator and live vLLM. EPP CPU changed by -1% to +7% in same-node comparisons, within the 8% spread between the simulator's tracing-off runs.
+- **10% sampling showed no measurable client-side cost.** Throughput and client latency at 10% overlapped tracing off on both the simulator and live vLLM. EPP CPU changed by -4% to +7% in matched comparisons with tracing off, within the 8% spread between the simulator's tracing-off runs.
 - **100% sampling has a clear cost inside the EPP.** EPP CPU rose 11% to 26%, or 0.07 to 0.15 cores at 400 requests/s. The share of scheduling decisions slower than 100 microseconds rose from 0.35%–0.77% to 1.73%–3.47%, and scheduler p99 moved from under 100 microseconds to 160–199 microseconds.
-- **Clients did not see a consistent change at 100%.** In four of the five same-node comparisons with tracing off, client p99 at 100% was at most about 1% higher. The fifth, on live vLLM, reached a p99 of 914 ms. We did not establish the cause, and similar slowdowns also hit simulator runs with tracing off.
+- **Clients did not see a consistent change at 100%.** In four of the five matched comparisons with tracing off, client p99 at 100% was at most about 1% higher. The fifth, on live vLLM, reached a p99 of 914 ms. We did not establish the cause, and similar slowdowns also hit simulator runs with tracing off.
 - **Run 10% in production and 100% for bounded diagnosis.** Configure an OTLP Collector before enabling tracing, budget for up to a quarter more EPP CPU at 100%, and check the effective sampling ratio, because the parent-based sampler follows incoming trace context.
 
 :::
@@ -102,7 +102,7 @@ We collected four views of the same runs:
 
 We computed EPP quantiles from the increase in histogram bucket counters over each benchmark window, so they are true window quantiles and not averages of short-interval quantiles. The first scheduler bucket ends at 100 microseconds, and the next at 200 microseconds. Quantiles inside a bucket are interpolated, so the histogram cannot resolve the median decision. For that reason we report the share of decisions above each bucket boundary, which is a direct count.
 
-We report only runs that completed with zero failed requests. That includes every primary simulator run and three live runs per ratio: two from the three rounds, and one from a later set of four runs, in the same order, with the EPP pinned to one node. The profiled runs are excluded from every latency comparison, because CPU profiling adds its own overhead to the process being measured.
+We report only runs that completed with zero failed requests. That includes every primary simulator run and three live runs per ratio: two from the three rounds, and one from a later set of four runs in the same order. The profiled runs are excluded from every latency comparison, because CPU profiling adds its own overhead to the process being measured.
 
 ### Verifying the sampling ratio
 
@@ -132,7 +132,7 @@ Live vLLM, three runs per ratio:
 
 <div style={{textAlign: 'center', margin: '24px 0'}}>
   <img src="/img/blogs/epp-tracing-overhead/figure2-e2e-latency-change.svg" alt="Client p99 latency for each run at off, 1%, 10%, and 100% sampling on the simulator and live vLLM. Most runs cluster together; two simulator runs at off and 1% and one live run at 100% are outliers" style={{width: '98%', height: 'auto'}} />
-  <p style={{textAlign: 'center', fontSize: '0.9em', marginTop: '8px'}}><em><strong>FIGURE 2</strong>: Client p99 for every run at 400 requests/s. Marker shape shows which of two nodes the EPP ran on. Slow outliers appear at off, 1%, and 100%, so they do not follow the sampling ratio.</em></p>
+  <p style={{textAlign: 'center', fontSize: '0.9em', marginTop: '8px'}}><em><strong>FIGURE 2</strong>: Client p99 for every run at 400 requests/s. Slow outliers appear at off, 1%, and 100%, so they do not follow the sampling ratio.</em></p>
 </div>
 
 Both pools sustained the offered 400 requests/s at every ratio.
@@ -147,7 +147,7 @@ The client view supports one conclusion: at these loads, no sampling ratio produ
 
 ## Inside the EPP
 
-The EPP's own metrics isolate its work from the gateway, network, and model server. The table shows the range across runs. A scheduler p99 of "≤100" means the p99 fell in the first histogram bucket. EPP CPU reads higher on one of the two nodes the EPP ran on, so the live CPU ranges mix nodes. The comparisons below pair each traced run with a tracing-off run on the same node, from the same round or from the pinned-node set.
+The EPP's own metrics isolate its work from the gateway, network, and model server. The table shows the range across runs. A scheduler p99 of "≤100" means the p99 fell in the first histogram bucket. The matched comparisons below pair each traced run with the tracing-off run from the same round, or from the later set of four live runs.
 
 | Pool | Tracing | EPP CPU (cores) | EPP memory (MiB) | Decisions over 100 µs | Over 200 µs | Over 1 ms | Scheduler p99 (µs) | Request processing p99 (µs) |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -162,15 +162,15 @@ The EPP's own metrics isolate its work from the gateway, network, and model serv
 
 <div style={{textAlign: 'center', margin: '24px 0'}}>
   <img src="/img/blogs/epp-tracing-overhead/figure3-scheduler-latency.svg" alt="EPP CPU in cores and the percentage of scheduling decisions over 100 microseconds for each run by sampling ratio, on the simulator and live vLLM. Both rise clearly at 100%" style={{width: '98%', height: 'auto'}} />
-  <p style={{textAlign: 'center', fontSize: '0.9em', marginTop: '8px'}}><em><strong>FIGURE 3</strong>: EPP CPU and the share of scheduling decisions over 100 microseconds, for every run. Marker shape shows which of two nodes the EPP ran on. Off, 1%, and 10% overlap, and both measures separate at 100%.</em></p>
+  <p style={{textAlign: 'center', fontSize: '0.9em', marginTop: '8px'}}><em><strong>FIGURE 3</strong>: EPP CPU and the share of scheduling decisions over 100 microseconds, for every run. Off, 1%, and 10% overlap, and both measures separate at 100%.</em></p>
 </div>
 
 The results match the predictions from the cost model:
 
 - **0% matched tracing off.** In the simulator sweep, the median change from off to 0% was at most 0.12% for mean and p99 latency in either response mode. CPU per request changed by +2.8% non-streaming and -1.2% streaming, which we read as the noise floor for that measurement.
 - **Most scheduling decisions stayed fast.** Even at 100%, at least 96% of decisions finished in under 100 microseconds.
-- **CPU and the tail moved at 100%.** In the five same-node comparisons, CPU rose 10.7% to 25.9%, an extra 0.07 to 0.15 cores or about 180 to 380 microseconds of CPU per request. The smallest increase came from the pinned-node set, whose tracing-off run used more CPU than its 1% run, so part of that spread is run-to-run variation in the baseline. The share of decisions over 100 microseconds rose four- to fivefold, and decisions over 1 ms rose from about 0.02% to between 0.05% and 0.12%. A higher tail with most decisions unchanged is the pattern expected from intermittent work, such as garbage collection and export goroutines competing for CPU. We did not measure garbage-collection pauses directly.
-- **10% stayed close to tracing off.** In the four same-node comparisons, EPP CPU changed by -0.7% to +7.3%, within the 8% spread between the simulator's own tracing-off runs, so we cannot resolve a CPU effect. The share of decisions over 100 microseconds rose slightly in every comparison, by 0.17 to 0.51 percentage points, and scheduler p99 stayed at or near the first bucket, at most 129 microseconds.
+- **CPU and the tail moved at 100%.** In the five matched comparisons, CPU rose 10.7% to 25.9%, an extra 0.07 to 0.15 cores or about 180 to 380 microseconds of CPU per request. The smallest increase came from the later live set, whose tracing-off run used more CPU than its 1% run, so part of that spread is run-to-run variation in the baseline. The share of decisions over 100 microseconds rose four- to fivefold, and decisions over 1 ms rose from about 0.02% to between 0.05% and 0.12%. A higher tail with most decisions unchanged is the pattern expected from intermittent work, such as garbage collection and export goroutines competing for CPU. We did not measure garbage-collection pauses directly.
+- **10% stayed close to tracing off.** In the five matched comparisons, EPP CPU changed by -4.4% to +7.3%, within the 8% spread between the simulator's own tracing-off runs, so we cannot resolve a CPU effect. The share of decisions over 100 microseconds rose slightly in four of the five comparisons, by up to 0.51 percentage points, and scheduler p99 stayed at or near the first bucket, at most 129 microseconds.
 
 In absolute terms, the scheduler p99 at 100% was at most about 200 microseconds. Against a client p99 near 146 ms on the simulator and 385 ms on live vLLM, that is small. The more important cost for operators is CPU: a deployment that runs the EPP near its CPU limit has noticeably less headroom at 100%.
 
@@ -216,9 +216,9 @@ Only the medians are meaningful here. Each stage ran once, and individual p99 co
 
 ## Limits of this study
 
-**Few live runs.** Live vLLM has three runs per ratio and two same-node tracing-off and 100% pairs. Their CPU increases, 11% and 26%, bracket the simulator's 18% to 26%, but they rest on less data.
+**Few live runs.** Live vLLM has three runs per ratio and two matched tracing-off and 100% pairs. Their CPU increases, 11% and 26%, bracket the simulator's 18% to 26%, but they rest on less data.
 
-**Fixed run order and unpinned EPP.** Each round ran off, 1%, 10%, and 100% in the same order, so time-dependent effects are not balanced across ratios. EPP placement was pinned only for the later live set, and the EPP ran on one of two nodes in the runs we compare. EPP CPU readings differ between the nodes, so the CPU comparisons we quote use runs where both sides ran on the same node.
+**Fixed run order.** Each round ran off, 1%, 10%, and 100% in the same order, so time-dependent effects are not balanced across ratios.
 
 **Unexplained slowdowns.** We did not find the cause of the intermittent client-latency slowdowns described above.
 
@@ -332,7 +332,7 @@ The [Distributed Tracing guide](/docs/operations/observability/tracing) covers C
 
 This study answers the question for the default inference-scheduling path with one EPP replica on v1.0.0. The open items are:
 
-- **Cleaner comparisons.** A randomized run order and a pinned EPP node, with more live repetitions, would put tighter bounds on the 10% result.
+- **Cleaner comparisons.** A randomized run order and more live repetitions would put tighter bounds on the 10% result.
 - **Finer scheduler buckets.** Buckets below 100 microseconds would make it possible to measure the median scheduling decision directly.
 - **Garbage-collection attribution.** A tracing-off CPU and heap profile would show how much of the 100% CPU increase comes from allocation and garbage collection.
 - **Heavier scheduling paths.** Precise prefix-cache scoring and P/D disaggregation add spans per request (`produce_precise_prefix_cache`, `match_block_keys`, and `index_walk` with the default in-memory KV-block index, and `pick_disagg_profile`). Precise scoring also requires the vLLM tokenizer backend, which adds an HTTP call to the engine's render endpoint inside the trace. The per-request tracing cost there is likely higher than on the path measured here.
