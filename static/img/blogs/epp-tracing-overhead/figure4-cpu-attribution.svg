@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 380" width="960" height="380" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs></defs>
+  <rect width="960" height="380" fill="#ffffff"/>
+  <text x="24.0" y="36.0" font-size="17" font-weight="650" fill="#0b0b0b" text-anchor="start">Tracing CPU at 100% sampling is spread across the SDK</text>
+  <text x="24.0" y="58.0" font-size="13" font-weight="400" fill="#52514e" text-anchor="start">Share of sampled EPP CPU in tracing frames, 30 s CPU profile at 400 requests/s. Component bars overlap; the union counts each sample once.</text>
+  <rect x="24.0" y="82.0" width="12.0" height="12.0" rx="3" fill="#2a78d6" stroke="none" stroke-width="1"/>
+  <text x="42.0" y="92.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="start">Simulator</text>
+  <rect x="124.0" y="82.0" width="12.0" height="12.0" rx="3" fill="#eb6834" stroke="none" stroke-width="1"/>
+  <text x="142.0" y="92.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="start">Live vLLM</text>
+  <line x1="220.0" y1="114.0" x2="220.0" y2="326.0" stroke="#c3c2b7" stroke-width="1"/>
+  <text x="220.0" y="344.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="middle" font-variant-numeric="tabular-nums">0%</text>
+  <line x1="352.0" y1="114.0" x2="352.0" y2="326.0" stroke="#e1e0d9" stroke-width="1"/>
+  <text x="352.0" y="344.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="middle" font-variant-numeric="tabular-nums">2%</text>
+  <line x1="484.0" y1="114.0" x2="484.0" y2="326.0" stroke="#e1e0d9" stroke-width="1"/>
+  <text x="484.0" y="344.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="middle" font-variant-numeric="tabular-nums">4%</text>
+  <line x1="616.0" y1="114.0" x2="616.0" y2="326.0" stroke="#e1e0d9" stroke-width="1"/>
+  <text x="616.0" y="344.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="middle" font-variant-numeric="tabular-nums">6%</text>
+  <line x1="748.0" y1="114.0" x2="748.0" y2="326.0" stroke="#e1e0d9" stroke-width="1"/>
+  <text x="748.0" y="344.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="middle" font-variant-numeric="tabular-nums">8%</text>
+  <line x1="880.0" y1="114.0" x2="880.0" y2="326.0" stroke="#e1e0d9" stroke-width="1"/>
+  <text x="880.0" y="344.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="middle" font-variant-numeric="tabular-nums">10%</text>
+  <text x="550.0" y="370.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">Share of sampled EPP CPU (%)</text>
+  <line x1="24.0" y1="274.0" x2="880.0" y2="274.0" stroke="#e1e0d9" stroke-width="1"/>
+  <text x="206.0" y="144.0" font-size="12.5" font-weight="400" fill="#52514e" text-anchor="end">Tracer lookup</text>
+  <path d="M220.0,126.0 H366.5 Q370.5,126.0 370.5,130.0 V135.0 Q370.5,139.0 366.5,139.0 H220.0 Z" fill="#2a78d6"/>
+  <text x="376.5" y="136.5" font-size="11.5" font-weight="400" fill="#52514e" text-anchor="start" font-variant-numeric="tabular-nums">2.28%</text>
+  <path d="M220.0,141.0 H286.6 Q290.6,141.0 290.6,145.0 V150.0 Q290.6,154.0 286.6,154.0 H220.0 Z" fill="#eb6834"/>
+  <text x="296.6" y="151.5" font-size="11.5" font-weight="400" fill="#52514e" text-anchor="start" font-variant-numeric="tabular-nums">1.07%</text>
+  <text x="206.0" y="194.0" font-size="12.5" font-weight="400" fill="#52514e" text-anchor="end">Batch span processor</text>
+  <path d="M220.0,176.0 H441.7 Q445.7,176.0 445.7,180.0 V185.0 Q445.7,189.0 441.7,189.0 H220.0 Z" fill="#2a78d6"/>
+  <text x="451.7" y="186.5" font-size="11.5" font-weight="400" fill="#52514e" text-anchor="start" font-variant-numeric="tabular-nums">3.42%</text>
+  <path d="M220.0,191.0 H437.1 Q441.1,191.0 441.1,195.0 V200.0 Q441.1,204.0 437.1,204.0 H220.0 Z" fill="#eb6834"/>
+  <text x="447.1" y="201.5" font-size="11.5" font-weight="400" fill="#52514e" text-anchor="start" font-variant-numeric="tabular-nums">3.35%</text>
+  <text x="206.0" y="244.0" font-size="12.5" font-weight="400" fill="#52514e" text-anchor="end">OTLP exporter</text>
+  <path d="M220.0,226.0 H376.4 Q380.4,226.0 380.4,230.0 V235.0 Q380.4,239.0 376.4,239.0 H220.0 Z" fill="#2a78d6"/>
+  <text x="386.4" y="236.5" font-size="11.5" font-weight="400" fill="#52514e" text-anchor="start" font-variant-numeric="tabular-nums">2.43%</text>
+  <path d="M220.0,241.0 H403.4 Q407.4,241.0 407.4,245.0 V250.0 Q407.4,254.0 403.4,254.0 H220.0 Z" fill="#eb6834"/>
+  <text x="413.4" y="251.5" font-size="11.5" font-weight="400" fill="#52514e" text-anchor="start" font-variant-numeric="tabular-nums">2.84%</text>
+  <text x="206.0" y="308.0" font-size="12.5" font-weight="600" fill="#0b0b0b" text-anchor="end">Any tracing frame (union)</text>
+  <path d="M220.0,290.0 H825.2 Q829.2,290.0 829.2,294.0 V299.0 Q829.2,303.0 825.2,303.0 H220.0 Z" fill="#2a78d6"/>
+  <text x="835.2" y="300.5" font-size="11.5" font-weight="600" fill="#0b0b0b" text-anchor="start" font-variant-numeric="tabular-nums">9.23%</text>
+  <path d="M220.0,305.0 H687.2 Q691.2,305.0 691.2,309.0 V314.0 Q691.2,318.0 687.2,318.0 H220.0 Z" fill="#eb6834"/>
+  <text x="697.2" y="315.5" font-size="11.5" font-weight="600" fill="#0b0b0b" text-anchor="start" font-variant-numeric="tabular-nums">7.14%</text>
+</svg>
