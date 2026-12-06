@@ -32,10 +32,9 @@ serving flows rather than on whoever deploys them. A new processing stage is a s
 self-contained Go type registered under a name and referenced from a configuration YAML file; there's no need
 to understand the sidecar's KV-connector protocols or its central dispatch logic to add
 one. That makes it cheap to assemble and reorder flows, which is what an llm-d developer
-needs and what the sidecar's fixed cascade can't offer: configurable steps, and early
-completion, where a step such as `conditional-decode` serves the request and the rest of
-the pipeline never runs. General branching and loops are on the roadmap (see "What this
-unlocks" below). Deployers consume the result as a pipeline recipe — the
+needs: steps are configured per deployment, and a step can complete the request early.
+When the decode pod can serve a request directly, `conditional-decode` returns its
+response and the remaining steps never run. Deployers consume the result as a pipeline recipe — the
 coord-disaggregation guide ships three, E-P-D, E-PD and PD-only, differing only by which steps
 appear in the list — rather than authoring steps themselves.
 
@@ -143,7 +142,8 @@ the encode profile's filters and scorers at dispatch time, against whatever else
 is serving right then, instead of against a snapshot taken when the request first
 arrived. `conditional-decode` is the clearest example of deferral: it calls the decode
 profile first and only runs encode and prefill if that cycle declines the request with a
-`412`.
+`412`. The one-cycle model cannot express that shape: the decode call is the last thing
+it makes, not something it can try first and retract.
 
 **All request state lives on a per-request `RequestContext`,** including the token IDs
 from `render`, the `ECTransferParams` handed from encode to prefill, and the
@@ -277,8 +277,8 @@ The case for the Coordinator is two-pronged, and the benchmarks speak to both pr
    milliseconds of median TTFT and nothing at all in end-to-end latency. That is what
    makes it safe to deploy as the default rather than a workload-specific option.
 2. **It offers flexibility and functionality that can't be had otherwise.** Composable
-   steps, per-phase selection, and a pipeline that can complete early — none of which the
-   sidecar's fixed cascade can express at any latency.
+   steps, per-phase selection, and trying decode first with a fallback to the full
+   cascade — none of which the sidecar's fixed cascade can express at any latency.
 
 The concrete request flow is: client → Gateway → Coordinator → (Gateway → EPP → pod) ×
 N phases. This is more Gateway/EPP round trips per request than the sidecar's single
