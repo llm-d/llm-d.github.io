@@ -72,7 +72,7 @@ What the Router Hub optimizes depends on the plugins it runs. The Multi-Cluster 
 * **Observed latency:** a scorer predicts each cluster's time to first token from the responses the hub already relays, without reading cluster metrics.
 * **Session affinity with failover:** the hub spreads new sessions across the clusters, with larger clusters taking more of them, then keeps each session on the cluster it started on, so every turn reuses that cluster's prefix cache. A session moves only when its cluster is full (it then stays on the new one) or goes down.
 
-In a 3-hour test with multi-tenant agentic traffic, session affinity cut the median time to first token from 3.0 to 1.1 s, compared with a hub without it.
+In a 3-hour test with multi-tenant production agentic traffic, session affinity cut the median time to first token from 3.0 to 1.1 s, compared with a hub without it (setup and more results in the [guide](https://github.com/llm-d/llm-d/tree/main/guides/multi-cluster-routing#tested-on)).
 
 To try it, the clusters themselves do not change: each keeps its standard llm-d router, and the Router Hub is one more llm-d router, configured with the experimental multi-cluster plugins and the list of clusters it can reach. Because the Router Hub is an llm-d router, it inherits the router's other features: flow control and priorities, metrics, and replicas for high availability. Traffic between the hub and the clusters can use mutual TLS, configured in Envoy.
 
