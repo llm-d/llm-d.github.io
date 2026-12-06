@@ -1,5 +1,5 @@
 ---
-title: "The Coordinator: Orchestrating Complex and Disaggregated Inference Without a Sidecar"
+title: "The Coordinator: Composable, Per-Phase Orchestration for Disaggregated Inference"
 description: "The Coordinator runs encode/prefill/decode disaggregation from a standalone, stateless service in front of the Inference Gateway, with one EPP call per phase instead of a decode-pod sidecar. Composable pipeline steps, 4-10% higher throughput under bursty multimodal load, and at most 2.4ms of median TTFT elsewhere."
 slug: coordinator-disaggregation-without-a-sidecar
 date: 2026-10-29T09:00
@@ -17,7 +17,7 @@ authors:
 tags: [blog, disaggregation, scheduling, multimodal, inference, vllm]
 ---
 
-# The Coordinator: Orchestrating Complex and Disaggregated Inference Without a Sidecar
+# The Coordinator: Composable, Per-Phase Orchestration for Disaggregated Inference
 
 ## TLDR
 
@@ -32,8 +32,10 @@ serving flows rather than on whoever deploys them. A new processing stage is a s
 self-contained Go type registered under a name and referenced from a configuration YAML file; there's no need
 to understand the sidecar's KV-connector protocols or its central dispatch logic to add
 one. That makes it cheap to assemble and reorder flows, which is what an llm-d developer
-needs and what the sidecar's fixed cascade can't offer: branching and looping steps, and
-cross-phase cancellation. Deployers consume the result as a pipeline recipe — the
+needs and what the sidecar's fixed cascade can't offer: configurable steps, and early
+completion, where a step such as `conditional-decode` serves the request and the rest of
+the pipeline never runs. General branching and loops are on the roadmap (see "What this
+unlocks" below). Deployers consume the result as a pipeline recipe — the
 coord-disaggregation guide ships three, E-P-D, E-PD and PD-only, differing only by which steps
 appear in the list — rather than authoring steps themselves.
 
@@ -121,72 +123,34 @@ choice:
 | One tokenization per request | `render` tokenizes once; encode and prefill then call the token-array endpoint `/inference/v1/generate` with those IDs (`use_openai_format: false`) instead of `/v1/chat/completions`, so no worker re-tokenizes. Experimental; the OpenAI-format path is the tested default |
 | No sidecar dependency | Orchestration moves off the decode pod into a standalone service in front of the Inference Gateway |
 
-### Goal by goal
+### Per-phase scheduling and request state
 
-**Composable steps, easy extension.** The pipeline is an ordered list of named steps
-resolved from YAML at startup, and the executor runs them top to bottom without knowing
-what any of them does. The built-ins are themselves just steps registered this way:
-`async-broker`, `replace-media-urls`, `render`, `conditional-decode`, `encode`,
-`prefill`, `decode`. Nothing about that list is privileged, which is what makes adding
-to it cheap; the next subsection walks through what writing one actually involves.
+Most rows in the table are covered elsewhere: composability in "Writing a new step",
+tokenization in "Two optimizations", and the cost of dropping the sidecar in the
+benchmarks. Two details are worth spelling out here.
 
-**Deferred, per-phase selection.** Only the steps that need a model pod consult the EPP.
-`encode`, `prefill` and `decode` (and `conditional-decode`, which calls the decode
-profile speculatively) each issue their own call back through the Gateway, so each gets
-its own `ext_proc` cycle and its own scheduling profile, chosen by the
-`x-llm-d-epp-profile` header and narrowed to the right role by a filter
-(`encode-filter`, `prefill-filter`, `decode-filter`) inside a single EPP. The remaining
-steps — `async-broker`, `replace-media-urls`, `render` — run entirely inside the
-Coordinator and pick no pod, so they add no EPP cycle at all. The practical
-consequence is that a later decision can depend on what an earlier phase returned, which
-the one-cycle model structurally cannot express. The benchmarks section below shows this
-paying off as throughput under bursty load, where picking decode after prefill keeps the
-decode pods balanced.
+**Only the steps that need a model pod consult the EPP.** `encode`, `prefill` and
+`decode` (and `conditional-decode`, which calls the decode profile speculatively) each
+issue their own call back through the Gateway, so each gets its own `ext_proc` cycle and
+its own scheduling profile, chosen by the `x-llm-d-epp-profile` header and narrowed to
+the right role by a filter (`encode-filter`, `prefill-filter`, `decode-filter`) inside a
+single EPP. The remaining steps — `async-broker`, `replace-media-urls`, `render` — run
+entirely inside the Coordinator and add no EPP cycle at all. A later decision can
+therefore depend on what an earlier phase returned, which the one-cycle model
+structurally cannot express. Encode, the phase that fans out, gets the same treatment:
+each multimodal entry makes its own concurrent trip through the Gateway and is scored by
+the encode profile's filters and scorers at dispatch time, against whatever else the pool
+is serving right then, instead of against a snapshot taken when the request first
+arrived. `conditional-decode` is the clearest example of deferral: it calls the decode
+profile first and only runs encode and prefill if that cycle declines the request with a
+`412`.
 
-The same granularity applies to encode, which is the phase that fans out: a prompt with
-several multimodal entries needs one encode call per entry. Each of those calls makes its
-own trip through the Gateway and gets its own encode EPP cycle, so each entry is placed
-by a full scheduling decision rather than by one cycle handing back a list of pods. The
-calls are issued concurrently, so this is not a matter of later entries seeing the
-earlier ones' load; what it buys is that every entry is scored by the encode profile's
-own filters and scorers at dispatch time, against whatever else the pool is serving right
-then, instead of against a snapshot taken when the request first arrived.
-
-The `conditional-decode` step, covered in "Two optimizations" below, is the clearest
-example of deferral: it calls the decode profile first and only runs encode and prefill
-if that cycle declines the request with a `412`. The one-cycle model cannot express that
-shape at all — the decode call is the last thing it makes, not something it can try
-first and retract.
-
-**Stateless.** Everything the pipeline needs for a request lives on a per-request
-`RequestContext`, including the token IDs from `render`, the `ECTransferParams` handed
-from encode to prefill, and the `KVTransferParams` handed from prefill to decode. No
-state outlives the request and no replica knows anything another replica needs, so the
+**All request state lives on a per-request `RequestContext`,** including the token IDs
+from `render`, the `ECTransferParams` handed from encode to prefill, and the
+`KVTransferParams` handed from prefill to decode. No state outlives the request, so the
 Coordinator deploys as a plain Deployment behind a Service: scale it out, roll it,
-restart it, with no leader election, no sharding, and no sticky routing. The operational
-story is the same as for any stateless proxy; in-flight requests on a dying pod fail,
-and everything else is unaffected.
-
-**Tokens-in / tokens-out operation.** Steps pass token IDs to each other rather than
-re-serialized text, so no phase boundary introduces a detokenize/re-tokenize round-trip.
-This is groundwork rather than a feature in use: nothing today drives the Coordinator
-from an RL training loop. But that is the case it is meant to serve, and it is the case
-where the round-trip hurts most — re-tokenized text can land on different token
-boundaries than the ones the policy actually sampled, so the trajectory you train on
-stops matching the trajectory you generated. Keeping phase-to-phase handoffs in token
-space removes that class of mismatch at the source. The path is not yet token-space end
-to end: decode still has to return text, as "Two optimizations" below explains.
-
-**One tokenization per request.** `render` tokenizes the prompt once and every later
-step works from those IDs, so neither the EPP nor the vLLM engine has to redo the work
-per phase. This one is experimental and is worth its own treatment; "Two optimizations" below covers
-what it replaces and what it is gated on.
-
-**No sidecar dependency.** Nothing extra runs on the decode pod, so there is no sidecar
-image to build, version, or upgrade in lockstep with vLLM, and no per-pod container to
-co-schedule and debug. What replaces it is one standalone service plus a default Gateway
-route, which is a single thing to run for the whole cluster instead of one per decode
-replica. The benchmarks section below accounts for what that costs.
+restart it, with no leader election, no sharding, and no sticky routing. In-flight
+requests on a dying pod fail; everything else is unaffected.
 
 ## Writing a new step
 
@@ -313,7 +277,7 @@ The case for the Coordinator is two-pronged, and the benchmarks speak to both pr
    milliseconds of median TTFT and nothing at all in end-to-end latency. That is what
    makes it safe to deploy as the default rather than a workload-specific option.
 2. **It offers flexibility and functionality that can't be had otherwise.** Composable
-   steps, per-phase selection, and a pipeline that can branch — none of which the
+   steps, per-phase selection, and a pipeline that can complete early — none of which the
    sidecar's fixed cascade can express at any latency.
 
 The concrete request flow is: client → Gateway → Coordinator → (Gateway → EPP → pod) ×
