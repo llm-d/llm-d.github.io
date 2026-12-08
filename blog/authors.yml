@@ -6,7 +6,7 @@ redhat:
 
 robshaw:
   name: Robert Shaw
-  title: Director of Engineering, Red Hat
+  title: Member of Technical Staff, Red Hat
   image_url: https://avatars.githubusercontent.com/u/114415538?v=4
   email: robshaw@redhat.com
   socials:
@@ -27,6 +27,7 @@ chcost:
   image_url: https://avatars.githubusercontent.com/u/26551701?v=4
   email: chcost@us.ibm.com
   socials:
+    linkedin: carlos-costa-9b9b1a1
     github: https://github.com/chcost
 
 petecheslock:
@@ -65,16 +66,20 @@ etailevran:
 vitabortnikov:
   name: Vita Bortnikov
   title: IBM Fellow, IBM
+  url: https://www.linkedin.com/in/vita-bortnikov/
   image_url: /img/blogs/vitabortnikov.webp
   socials:
     linkedin: vita-bortnikov
+    github: vitabortnikov
 
 maroonayoub:
   name: Maroon Ayoub
   title: Senior Principal ML Engineer, Red Hat
+  url: https://www.linkedin.com/in/v-maroon/
   image_url: /img/blogs/maroonayoub.webp
   socials:
     linkedin: v-maroon
+    github: vMaroon
 
 dannyharnik:
   name: Danny Harnik
@@ -925,3 +930,21 @@ abdullahgharaibeh-google:
   image_url: https://avatars.githubusercontent.com/u/40361897?v=4
   socials:
     linkedin: abdullah-gharaibeh-422996b
+
+darrellreimer:
+  name: Darrell Reimer
+  title: Distinguished Engineer, IBM
+  url: https://www.linkedin.com/in/darrellreimer/
+  image_url: /img/blogs/darrellreimer.jpg
+  socials:
+    linkedin: darrellreimer
+    github: darrellreimer
+
+taneemibrahim:
+  name: Taneem Ibrahim
+  title: Director of Engineering, AI Inference, Red Hat
+  url: https://www.linkedin.com/in/taneemibrahim/
+  image_url: /img/blogs/taneemibrahim.jpg
+  socials:
+    linkedin: taneemibrahim
+    github: taneem-ibrahim
