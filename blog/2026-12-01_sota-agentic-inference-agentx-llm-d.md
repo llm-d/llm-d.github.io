@@ -270,39 +270,21 @@ On Ironwood TPU v7, the same `llm-d` control plane coordinates multiple prefill 
 
 ---
 
-## Apples-to-Apples Comparison: `llm-d` v1.0 vs. NVIDIA Dynamo on GB300
+## Call to Action: Try `llm-d` v1.0 for Your Agentic Workloads
 
-To isolate the router and disaggregation layer, we compared **`llm-d` v1.0.0** against **NVIDIA Dynamo** across all six published GB300 `Kimi-K3.1-Pro` (FP4) AgentX points (`c=1` to `c=960`).
+Our AgentX results show that `llm-d` delivers state-of-the-art throughput and responsiveness on real multi-turn coding workloads, and `llm-d` v1.0 brings an even broader set of agent-aware scheduling and flow-control capabilities built for production fleets:
 
-### Matched Setup
+- **Turn-priority scheduling (`program-aware-fairness`):** Prioritizes requests based on where they sit inside an active agent loop so ongoing coding sessions stay responsive instead of being treated as isolated requests.
+- **ThunderAgent session scheduling (`thunder-agent`):** Combines session-state tracking (`session-state-producer`), a session-aware scorer, and a per-pod admission gate to keep multi-turn agent sessions on the replica holding their KV cache without overloading individual workers.
+- **Centralized flow control (`flowControl`):** Buffers bursts in the router under saturation (late-binding requests instead of piling them into overloaded backend queues) with priority bands, per-tenant fairness, and graceful load shedding so interactive agents stay fast alongside background or batch traffic.
 
-Both stacks ran under identical conditions:
-- **Same hardware and topology:** Identical GB300 GPU counts (`16`, `48`, `56`, `64`), parallelism, and prefill/decode splits.
-- **Same engine and cache:** Identical vLLM build, `DSpark` speculative drafter, and Mooncake host RAM offload.
-- **Same workload:** Full 1-hour AgentX coding traces with `0%` errors.
-- **Only the control plane changed:** Dynamo ran its frontend backed by `etcd` and `NATS`. `llm-d` ran Envoy + EPP `v1.0.0` + `llm-d-routing-sidecar` with no `etcd` or `NATS`.
-
-<div style="text-align:center; margin:20px 0">
-  <img src="/img/blogs/agentx-llm-d/agentx-llmd-vs-dynamo.png" alt="Apples-to-apples comparison of llm-d v1.0.0 vs NVIDIA Dynamo on GB300 FP4 Kimi-K3.1-Pro showing Total Token Throughput per $1 TCO, P90 Interactivity, P90 E2E Latency, and Cache Hit %" style="width:100%; height:auto" />
-  <p style="text-align:center"><em>Figure 3. Apples-to-apples comparison of <code>llm-d v1.0.0</code> vs. NVIDIA Dynamo on GB300 FP4 (<code>Kimi-K3.1-Pro</code>). Left: Total Token Throughput / $1 TCO vs. P90 Interactivity. Right: P90 E2E Latency and cache hit highlights across all six points.</em></p>
-</div>
-
-### Key Takeaways
-
-- **Matched Pareto frontier (`±0.6%` TCO throughput):** `llm-d` matches Dynamo across all six operating points (Figure 3, left), within `±0.6%` on Total Token Throughput / `$1` TCO (up to `90.4M` vs. `90.1M tok/$` at `c=960`) and matched on P90 Interactivity (`595.2` down to `62.7 tok/s/user`).
-- **Up to `2.0%` lower P90 E2E Latency and higher cache reuse:** `llm-d` reduces P90 E2E Latency by `1.3%–2.0%` across `c=44`, `c=104`, `c=448`, and `c=960` (`46.2 s` vs. `47.1 s` at `c=960`), with corresponding TTFT reductions at high concurrency. This aligns with higher GPU HBM cache hits at `c=44` (`43.84%` vs. `43.58%`) and `c=104` (`34.07%` vs. `33.91%`), and higher combined HBM + Mooncake hits at `c=960` (`97.72%` vs. `97.60%`).
-
----
-
-## Call to Action: Showcase Your Silicon on an Open, Production-Grade Stack
-
-Our AgentX results across NVIDIA GPUs and Google Cloud TPUs show that open, Kubernetes-native serving delivers state-of-the-art performance without vendor lock-in. We invite hardware teams, including **AMD**, **AWS Trainium**, and **Intel**, to bring their AgentX recipes onto `llm-d` and publish results on **InferenceX**. Plug your native cache transport under `llm-d`'s shared control plane so customers can run the exact same stack in production that they see on the leaderboard.
+If you are running coding agents, tool-calling workflows, or long-context multi-turn inference, try deploying `llm-d` v1.0 using our [Well-Lit Paths](/docs/well-lit-paths), [Flow Control guide](/docs/operations/traffic/flow-control), and the [`llm-d` v1.0 release overview](/blog/llm-d-v1.0-state-of-the-art-inference-ready-for-day-2).
 
 ### Get Started & Contribute
 
-- **Core Platform & Well-Lit Paths:** [github.com/llm-d/llm-d](https://github.com/llm-d/llm-d) and [llm-d.ai](https://llm-d.ai)
-- **Inference Router & Endpoint Picker (EPP):** [github.com/llm-d/llm-d-router](https://github.com/llm-d/llm-d-router) (consolidated from [llm-d-inference-scheduler](https://github.com/llm-d/llm-d-inference-scheduler))
-- **AgentX Benchmark Recipes & Harness:** [github.com/SemiAnalysisAI/InferenceX](https://github.com/SemiAnalysisAI/InferenceX) (and `guides/` in `llm-d/llm-d` for Kubernetes deployment recipes)
+- **Core Platform & Well-Lit Paths:** [github.com/llm-d/llm-d](https://github.com/llm-d/llm-d) and [llm-d.ai/docs/well-lit-paths](/docs/well-lit-paths)
+- **Inference Router, ThunderAgent & Flow Control:** [github.com/llm-d/llm-d-router](https://github.com/llm-d/llm-d-router) and [Flow Control Architecture](/docs/architecture/router/flow-control)
+- **AgentX Benchmark Recipes & Harness:** [github.com/SemiAnalysisAI/InferenceX](https://github.com/SemiAnalysisAI/InferenceX)
 - **Join the Community:** Connect with maintainers and SIG-Benchmarking in [llm-d Slack](https://llm-d.ai/slack) or join the [weekly llm-d community call](https://red.ht/llm-d-public-calendar).
 
 ---
