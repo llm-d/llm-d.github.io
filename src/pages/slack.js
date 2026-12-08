@@ -6,7 +6,7 @@ import Link from '@docusaurus/Link';
 // upstream Netlify redirect so it also works under `docusaurus serve` and
 // any other host).
 const SLACK_INVITE =
-  'https://join.slack.com/t/llm-d/shared_invite/zt-4b5y308wk-wiSAAEEGQUg_bSbb1Vlukw';
+  'https://join.slack.com/t/llm-d/shared_invite/zt-4jt5dj682-qCLGRHpqKj3~bw_h40N~xQ';
 
 export default function Slack() {
   useEffect(() => {
