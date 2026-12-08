@@ -1,5 +1,5 @@
 ---
-title: "Day 2, Measured: Four Months of llm-d in Production"
+title: "Day 2 with llm-d: Measurements from Production"
 description: "An internal pilot on llm-d answered 57 million requests in November with 96% of the latest week's input tokens served from cache, while its GLM-5.3 deployment changed 46 times in 30 days."
 slug: running-llm-d-in-production
 date: 2026-12-09T09:00
@@ -25,7 +25,7 @@ export const Figure = ({src, alt, children, size = 'standard'}) => (
   </figure>
 );
 
-# Day 2, Measured: Four Months of llm-d in Production
+# Day 2 with llm-d: Measurements from Production
 
 The hard part of running your own inference is [the jump from a single server to production-grade distributed inference](https://www.redhat.com/en/blog/beyond-model-why-intelligent-infrastructure-next-ai-frontier). That jump has two halves, and llm-d's [model guides](https://llm-d.ai/docs/well-lit-paths/models) package the first, making inference efficient: a team starts from a tested configuration for its model and accelerator. The second half starts once teams depend on the endpoint. Dozens of them share it, it has to stay up for months, and the engines under it still need upgrades. That is the Day 2 work at the center of [llm-d 1.0](https://llm-d.ai/blog/llm-d-v1.0-state-of-the-art-inference-ready-for-day-2).
 
