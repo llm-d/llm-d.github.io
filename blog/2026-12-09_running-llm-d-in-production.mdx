@@ -94,12 +94,7 @@ Figure 4: The serving stack by layer. Grey boxes are established well-lit paths.
 
 * **P2P prefix cache sharing.** When the engine that holds a conversation is busy, the router picks one with room and that engine [pulls the blocks from its peer](https://llm-d.ai/docs/well-lit-paths/foundations/enable-p2p-prefix-cache-sharing). [Pull, Don't Recompute](https://llm-d.ai/blog/p2p-kv-cache-sharing-llm-d) covers when a pull beats recomputing. The median pull took 25 ms. Over one day of GLM-5.3 traffic, the prefill engines computed 2.5% of prompt tokens and found the rest in a cache.
 
-  | Source of prompt tokens (GLM-5.3 prefill, one day) | Share |
-  | --- | --- |
-  | GPU cache | **72.9%** |
-  | CPU tier | 22.9% |
-  | Pulled from a peer | 1.6% |
-  | Computed | 2.5% |
+  ![One bar splitting GLM-5.3 prompt tokens on the prefill engines by where their KV cache came from: 72.9% GPU prefix cache, 22.9% CPU cache tier, 1.6% pulled from a peer and 2.5% computed.](/img/blogs/running-llm-d-in-production/pilot-token-sources.png)
 
 * **Hybrid HiSparse offloading.** GLM-5.3 attends to a selected subset of earlier tokens at each step. vLLM's [hybrid HiSparse](https://vllm.ai/blog/2026-09-08-glm53-part1-hybrid-sparse-offloading) keeps that subset on the GPU and moves the rest of a request's KV to host memory once the GPU cache is under pressure, so long conversations keep decoding on the pilot's GLM-5.3 engines.
 
