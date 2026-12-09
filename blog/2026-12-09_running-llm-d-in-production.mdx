@@ -104,14 +104,9 @@ Figure 4: The serving stack by layer. Grey boxes are established well-lit paths.
 
 * **MoE megakernels.** vLLM's [megakernel backends](https://docs.vllm.ai/en/latest/serving/expert_parallel_deployment/) run the dispatch, expert math and combine of a mixture-of-experts layer as one fused kernel on Blackwell-class GPUs. FlashInfer's [MegaMoE post](https://flashinfer.ai/2026/09/22/mega-moe.html) describes the kernel and measures it on DeepSeek-V4. The pilot's models on GB200 serve with them, and the [DeepSeek-V4 model guide](https://llm-d.ai/docs/well-lit-paths/models/deepseek-v4) includes a layout that uses them.
 
-The two tables restate the measurements above.
-
-| Source of prompt tokens (GLM-5.3 prefill, one day) | Share |
-| --- | --- |
-| GPU cache | **72.9%** |
-| CPU tier | 22.9% |
-| Pulled from a peer | 1.6% |
-| Computed | 2.5% |
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-render-once.png" alt="Grouped bars of time to first token with the prompt rendered at every stage and rendered once. Production traffic: DeepSeek-V4.1-Flash median 1.28 s to 0.89 s, GLM-5.3 mean 2.15 s to 1.64 s. A/B test on GLM-5.3 by prompt length: 1.13 s to 1.00 s at 30K tokens, 1.74 s to 1.38 s at 110K and 3.16 s to 2.14 s at 300K." size="wide">
+Figure 5: Time to first token with the prompt rendered at every stage and rendered once. The two groups on the left are production traffic before and after the change. The three on the right are an A/B test on a GLM-5.3 staging deployment at three prompt lengths. Lower is better.
+</Figure>
 
 | Time to first token, vLLM Python frontend | Rendered at every stage | Rendered once |
 | --- | --- | --- |
@@ -120,10 +115,6 @@ The two tables restate the measurements above.
 | GLM-5.3, staging A/B, 30K-token prompts | 1.13 s | **1.00 s** |
 | GLM-5.3, staging A/B, 110K-token prompts | 1.74 s | **1.38 s** |
 | GLM-5.3, staging A/B, 300K-token prompts | 3.16 s | **2.14 s** |
-
-<Figure src="/img/blogs/running-llm-d-in-production/pilot-render-once.png" alt="Grouped bars of time to first token with the prompt rendered at every stage and rendered once. Production traffic: DeepSeek-V4.1-Flash median 1.28 s to 0.89 s, GLM-5.3 mean 2.15 s to 1.64 s. A/B test on GLM-5.3 by prompt length: 1.13 s to 1.00 s at 30K tokens, 1.74 s to 1.38 s at 110K and 3.16 s to 2.14 s at 300K." size="wide">
-Figure 5: Time to first token with the prompt rendered at every stage and rendered once. The two groups on the left are production traffic before and after the change. The three on the right are an A/B test on a GLM-5.3 staging deployment at three prompt lengths. Lower is better.
-</Figure>
 
 ## Day 2 operations are service decisions
 
