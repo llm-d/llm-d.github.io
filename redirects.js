@@ -15,6 +15,13 @@ const redirects = [
     to: '/blog/sticky-until-saturated-token-aware-routing',
   },
 
+  // The latest release includes the Operations reorg; archived versions retain
+  // their original autoscaling pages.
+  {
+    from: '/docs/well-lit-paths/foundations/workload-autoscaling',
+    to: '/docs/operations/autoscaling',
+  },
+
   // Operations reorg (llm-d/llm-d#2691).
   ...[
     ['well-lit-paths/foundations/workload-autoscaling', 'operations/autoscaling'],
@@ -70,7 +77,7 @@ const redirects = [
     ['architecture/advanced/autoscaling', 'architecture/autoscaling'],
     ['architecture/advanced/autoscaling/keda-epp', 'architecture/autoscaling/keda-epp'],
     ['architecture/advanced/autoscaling/slo-aware-keda', 'architecture/autoscaling/slo-aware-keda'],
-    ['architecture/advanced/autoscaling/wva', 'architecture/autoscaling/wva'],
+    ['architecture/advanced/autoscaling/wva', 'architecture/autoscaling'],
     ['architecture/advanced/batch', 'architecture/batch'],
     ['architecture/advanced/batch/batch-gateway', 'architecture/batch/batch-gateway'],
     ['architecture/advanced/batch/async-processor', 'architecture/batch/async-processor'],
