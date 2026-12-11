@@ -1,6 +1,6 @@
 ---
 title: "Day 2 with llm-d: Measurements from Production"
-description: "Curve Bender, an internal pilot on llm-d, answered 57 million requests in November with 96% of the latest week's input tokens served from cache, while its GLM-5.3 deployment changed 46 times in 30 days."
+description: "Curve Bender, an internal pilot on llm-d, answered 22 million requests in its busiest week with 96% of input tokens served from cache, while its GLM-5.3 deployment changed 46 times in 30 days."
 slug: running-llm-d-in-production
 date: 2026-12-09T09:00
 
@@ -35,7 +35,7 @@ The hard part of running your own inference is [the jump from a single server to
 
 More companies are making that jump as coding agents spread through their engineering teams. Enterprise Technology Research puts open-weight models at [34% of enterprise token usage](https://techstrong.ai/articles/open-weight-ai-models-expected-to-capture-41-of-enterprise-token-usage/), up from 23% a year earlier, and Revolut [has said publicly](https://www.theregister.com/ai-and-ml/2026/11/03/british-fintech-revolut-slashes-ai-coding-costs-10x-by-cutting-out-claude-and-going-self-hosted/5307345) that it serves GLM on 56 GPUs of its own for about 2,000 engineers.
 
-IBM Research and Red Hat [made the same jump](https://www.linkedin.com/feed/update/urn:li:ugcPost:7503059812943917057/) with [Curve Bender](https://www.forbes.com/sites/keithferrazzi/2026/12/09/how-leaders-can-scale-ai-without-letting-costs-outrun-value/), an internal production pilot where Day 2 meets people who use the service every day. It has served production traffic for more than four months. In November, its latest full month, GLM-5.3 and DeepSeek-V4.1-Flash answered 57 million requests for dozens of teams, reading 5.4 trillion input tokens and writing 48 billion output tokens. In the latest week of that month the engines found 96% of the input already in cache. Over one 30-day stretch the GLM-5.3 deployment changed 46 times while it served. More than 140 of the changes it runs on have already merged upstream, so a team making the same move starts from what already runs in production.
+IBM Research and Red Hat [made the same jump](https://www.linkedin.com/feed/update/urn:li:ugcPost:7503059812943917057/) with [Curve Bender](https://www.forbes.com/sites/keithferrazzi/2026/12/09/how-leaders-can-scale-ai-without-letting-costs-outrun-value/), an internal production pilot where Day 2 meets people who use the service every day. It has served production traffic for more than four months. In its busiest week so far, the seven days to December 11, its five models answered 22 million requests for dozens of teams, reading 1.9 trillion input tokens and writing 20 billion output tokens. The engines found 96% of that input already in cache. Over one 30-day stretch the GLM-5.3 deployment changed 46 times while it served. More than 140 of the changes it runs on have already merged upstream, so a team making the same move starts from what already runs in production.
 
 <!-- truncate -->
 
@@ -45,25 +45,25 @@ The numbers in this post are production measurements from a pilot shared by doze
 
 :::
 
-<Figure src="/img/blogs/running-llm-d-in-production/pilot-headline-service.png" alt="Four headline numbers for the pilot: 57 million requests in November, 5.4 trillion input tokens and 48 billion output tokens in November, 96% of input tokens served from cache in the latest week, and 46 changes to the GLM-5.3 deployment in 30 days while it served." size="wide">
-Figure 1: GLM-5.3 and DeepSeek-V4.1-Flash on llm-d. Requests and tokens are November totals for the two models. The cached share covers the latest week of that month, and the change count covers 30 days of the GLM-5.3 deployment.
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-headline-service.png" alt="Four headline numbers for the pilot: 22 million requests in one week, 1.9 trillion input tokens and 20 billion output tokens in that week, 96% of input tokens served from cache, and 46 changes to the GLM-5.3 deployment in 30 days while it served." size="wide">
+Figure 1: The pilot's five models on llm-d. Requests, tokens and the cached share cover the seven days to December 11. The change count covers 30 days of the GLM-5.3 deployment.
 </Figure>
 
 ## The pilot serves long prompts that mostly repeat
 
-**The engines read about 116 tokens for every token they write.** Most of the work is reading a prompt the engines have largely seen before, so most of the stack exists to keep that context and send the next turn back to it.
+**The engines read about 91 tokens for every token they write.** Most of the work is reading a prompt the engines have largely seen before, so most of the stack exists to keep that context and send the next turn back to it.
 
 [Red Hat's EnMaaS pilot](https://www.redhat.com/en/blog/EnMaaS-Red-Hat-pilot-for-open-source-inference), built on the open source [Praxis](https://www.cncf.io/projects/praxis/) AI gateway, is one way people reach the service. It gives developers access to all of the service's models, served with llm-d in partnership with IBM Research. [IBM Research's chip-design study](https://research.ibm.com/blog/open-agent-factories-and-distributed-inference-for-chip-design) describes a different workload, where agents return to the same source code and design constraints after each round of synthesis. Both send a long prompt with a small addition at the end, and the model answers with a tool call or a short edit.
 
-In one week of late November the two models handled 16 million requests, read 1.4 trillion input tokens and returned 12 billion output tokens. A turn repeats most of what the turn before it sent, so an engine that still holds the earlier KV cache computes only the part that changed. That is why the engines found 96% of that week's input already in cache, which left about 52 billion tokens to compute.
+A turn repeats most of what the turn before it sent, so an engine that still holds the earlier KV cache computes only the part that changed. That is why the engines found 96% of the input already in cache in the week to December 11, which left about 79 billion of its 1.9 trillion tokens to compute.
 
-<Figure src="/img/blogs/running-llm-d-in-production/pilot-tokens-by-model.png" alt="Input tokens by model for one week, split into tokens served from cache and tokens computed, with output tokens as a thin bar underneath. GLM-5.3 read 861 billion input tokens and wrote 6.7 billion. DeepSeek-V4.1-Flash read 584 billion and wrote 5.8 billion.">
-Figure 2: Input and output tokens for one week of late November, on one scale. The orange segment is the input the engines computed. A larger cached share is better.
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-tokens-by-model.png" alt="Input tokens by model for one week, split into tokens served from cache and tokens computed, with output tokens as a thin bar underneath. GLM-5.3 read 946 billion input tokens and wrote 7.8 billion. DeepSeek-V4.1-Flash read 624 billion and wrote 7.0 billion. Inkling-2-Small read 211 billion and wrote 4.5 billion. Muse-Spark-Open read 65 billion and wrote 1.1 billion. Nemotron-3-Ultra read 17 billion and wrote 0.06 billion.">
+Figure 2: Input and output tokens by model for the seven days to December 11, on one scale. The orange segment is the input the engines computed. A larger cached share is better.
 </Figure>
 
-Dozens of teams share the two endpoints, and their traffic mixes interactive agents, batch jobs and best-effort work across the Anthropic Messages, Chat Completions and Responses APIs. During that week GLM-5.3 streaming requests reached their first token in 2.0 s at the median and 4.2 s at p90, on prompts that averaged 79,000 tokens. DeepSeek-V4.1-Flash reached its first token in 1.0 s at the median and 3.4 s at p90.
+Dozens of teams share the endpoints, and their traffic mixes interactive agents, batch jobs and best-effort work across the Anthropic Messages, Chat Completions and Responses APIs. During that week GLM-5.3 streaming requests on H100 reached their first token in 2.1 s on average, on prompts that averaged 106,000 tokens. DeepSeek-V4.1-Flash averaged 1.1 s on prompts of 90,000 tokens.
 
-The same stack serves more than the two models in the headline. In that week Muse-Spark-Open answered more than half a million requests on GB200 and read 89 billion input tokens, 96% of them from cache. Nemotron-3-Ultra and Inkling-2-Small serve beside it.
+GLM-5.3 and DeepSeek-V4.1-Flash read 84% of that week's input tokens. Inkling-2-Small, Muse-Spark-Open and Nemotron-3-Ultra read the rest on the same stack.
 
 <details>
 <summary><strong>Pilot setup</strong></summary>
@@ -76,7 +76,7 @@ The same stack serves more than the two models in the headline. In that week Mus
 
 * **Harnesses.** Claude Code, OpenCode, Pi, oh-my-pi, Codex, Crush and IBM Bob, along with clients built on the OpenAI SDK.
 
-* **Windows.** Requests and tokens are November totals. Cache shares and latencies cover one week of late November unless a figure says otherwise.
+* **Windows.** Requests, tokens, cache shares and latencies cover the seven days to December 11 unless a sentence or figure names another window.
 
 </details>
 
@@ -104,7 +104,7 @@ Figure 4: One request through the stack. The coordinator asks a router before ea
 
 * **Rendering the prompt once.** The router renders and tokenizes each prompt on a pool of CPU workers that run the engine's own chat template and tokenizer, and both engines reuse the token IDs. vLLM's [guide to disaggregated serving](https://vllm.ai/blog/2026-09-29-disaggregated-serving-guide) describes the design. On DeepSeek-V4.1-Flash the median time to first token went from 1.28 s to 0.89 s, and on GLM-5.3 the gain grows with the prompt, from 11% at 30,000 tokens to 32% at 300,000 in an A/B test.
 
-* **Deferred decoding.** The [coordinator](https://github.com/llm-d/llm-d/tree/main/guides/coord-disaggregation) calls the router before each phase, so the decode engine is chosen when prefill finishes, on the load at that moment. The guide's benchmark shows 4% to 10% more throughput and 15% lower p99 time to first token under bursts. Both pilot models serve through it.
+* **Deferred decoding.** The [coordinator](https://github.com/llm-d/llm-d/tree/main/guides/coord-disaggregation) calls the router before each phase, so the decode engine is chosen when prefill finishes, on the load at that moment. The guide's benchmark shows 4% to 10% more throughput and 15% lower p99 time to first token under bursts. GLM-5.3 and DeepSeek-V4.1-Flash serve through it.
 
 * **Trained drafters.** GLM-5.3 drafts three tokens per step with MTP. vLLM also supports [trained drafters](https://docs.vllm.ai/en/latest/features/speculative_decoding/), and two other models in the pilot, Inkling-2-Small and Muse-Spark-Open, serve with DSpark drafters. One of them runs [adaptive verification](https://vllm.ai/blog/2026-08-14-dspark-adaptive-verification), which sizes the verify step per request. Inferact and Red Hat AI publish [drafters for more open models](https://vllm.ai/blog/2026-12-01-inferact-redhat-speculative-decoding) through the Speculators project.
 
