@@ -152,6 +152,10 @@ Figure 7: The GLM-5.3 request path by tier, with the replicas each tier runs and
 
 The router is the hard tier, because it holds state: which engine holds which prefix, and how much work each engine has in flight. Every router replica routes, and each builds its own prefix index from the engines' KV events. The separate indexes cost no cache affinity in a staging comparison, where the prefill engines found 80.5% of prompt tokens in cache with one router and 80.7% with two. A syncer shares the rest between replicas: the work in flight on each engine, the flow-control queues and the revision picked for a request during a roll. Mistral AI, which [serves open models in production on llm-d](https://github.com/llm-d/llm-d), contributed the [cross-replica syncer](https://github.com/llm-d/llm-d-router/pull/1921) and its Redis backend, and the pilot runs a peer-to-peer backend on the same interface. Cisco then [put flow control on the syncer](https://github.com/llm-d/llm-d-router/pull/4243), and since llm-d-router v1.1 a replica [holds lower-priority work](https://github.com/llm-d/llm-d-router/pull/4416) while a peer has interactive requests waiting.
 
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-router-state.png" alt="Two router replicas behind two proxies. Each replica holds its own copy of the prefix index, the in-flight load per engine and the flow-control queues. An arrow between the replicas carries load and queue depth through the syncer, and dashed arrows carry KV-cache events from the model servers to both replicas." size="wide">
+Figure 8: Two all-active router replicas and the state each one holds.
+</Figure>
+
 Losing a replica costs the requests in flight on it. In eight failure drills on a staging deployment, from a graceful restart to a hard kill, 1 of 339 requests was lost. A replacement replica loads KV snapshots from the engines and has a warm prefix index in about ten seconds.
 
 On the GPU side the unit of failure is the serving group, since the GPUs of a group share one model. When a group stops answering, the router takes its engines out of the pool, the group restarts as a unit, and the conversations it held recompute their prefix on another group.
@@ -164,15 +168,27 @@ Those changes resized the prefill and decode pools, rolled the engines and swapp
 
 While two revisions serve, the router's [rollout screener](https://github.com/llm-d/llm-d-router/tree/main/pkg/epp/framework/plugins/requesthandling/screener/disaggregatedsetrollout) picks one for each request before scheduling runs. Prefill and decode come from the same revision, since two revisions can differ in KV layout or transfer protocol. Each revision's share of requests follows its share of Ready groups in the larger role, so a new revision with one decode group of ten takes about a tenth. [Revision affinity](https://github.com/llm-d/llm-d-router/pull/3456) keys the choice on the conversation's opening or a session identifier, so every turn lands on the revision that holds its KV cache, and a request [overflows to the other revision](https://github.com/llm-d/llm-d-router/pull/3560) when its own has no prefill room. Affinity and overflow shipped in llm-d-router v1.1.
 
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-roll-steps.png" alt="Four panels showing an engine roll for two prefill and four decode groups. Before the roll every group is on the old revision. Then one group per role drains. Then the first new groups are Ready and requests split 75% old and 25% new. At the end every group and every request is on the new revision. Under each panel is what the router does at that step." size="wide">
+Figure 9: An engine roll in four steps, drawn for a set of two prefill and four decode groups. The roll repeats the middle two steps until every group is replaced.
+</Figure>
+
 One engine roll replaced every serving group in 130 minutes, during which the proxy recorded about 105,000 successful responses and the router rejected no request for lack of capacity. A roll still costs cache, because a group's cache leaves with it. In an earlier roll the cached share on the prefill engines dipped from 95.9% to 90.8% while both revisions served.
 
 <Figure src="/img/blogs/running-llm-d-in-production/pilot-roll.png" alt="Stacked area of GLM-5.3 requests completed per minute over three hours around one engine roll. Requests served by the old engine revision fade out and requests served by the new revision take over during the 130 minutes of the roll, while the total stays between 600 and 1,200 per minute." size="wide">
-Figure 8: GLM-5.3 requests completed per minute around one engine roll, by the engine revision that served them. The roll replaced every serving group while requests kept completing.
+Figure 10: GLM-5.3 requests completed per minute around one engine roll, by the engine revision that served them. The roll replaced every serving group while requests kept completing.
 </Figure>
+
+### A new router starts with the cache already indexed
+
+**A router rollout has to hand the prefix index to the new routers before they take traffic.**
 
 KV events report blocks as an engine stores and evicts them, so a router that starts mid-day gets a replay of recent events and nothing about the blocks cached earlier, and it would place those conversations on load alone. With KV snapshots a starting router loads the full list of blocks from every engine, applies the events it buffered meanwhile and follows the live stream from there. llm-d-router v1.1 [reports how many engines are still indexed from live events only](https://github.com/llm-d/llm-d-router/pull/3694), so a rollout can wait on that number, and the engine side is a [proposed vLLM change](https://github.com/vllm-project/vllm/pull/57789).
 
 The pilot has upgraded routers by blue/green swap and by replacing one replica at a time. A swap brings up a second set of routers beside the serving set, and across ten swaps traffic moved to the new set in 7 to 17 s once it was warm. The [blue-green update guide](https://llm-d.ai/docs/operations/rollouts/blue-green-update) covers the pattern with traffic splitting and rollback. In a one-at-a-time replacement the other replicas keep routing while each new one warms up, and in one such replacement the cached share of prompt tokens on the prefill engines moved by 0.1 points, from 96.4%, over 18 minutes and about 20,000 responses.
+
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-router-replace.png" alt="Two panels over 90 minutes around one in-place router replacement. The top panel shows scheduling decisions per minute moving from the four replicas serving at the start to four replacement replicas over 18 minutes, with the total staying near 2,000 per minute. The bottom panel shows the share of prompt tokens the prefill engines found in cache, 96.4% before and 96.4% after, with a dip to about 95% during the replacement." size="wide">
+Figure 11: One in-place router replacement on the GLM-5.3 deployment, with scheduling decisions per minute by router replica set (top) and the share of prompt tokens the prefill engines found in cache (bottom).
+</Figure>
 
 ### Four measurements show where a user waited
 
