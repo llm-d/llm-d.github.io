@@ -1,6 +1,6 @@
 ---
 title: "Day 2 with llm-d: Measurements from Production"
-description: "Curve Bender, an internal pilot on llm-d, answered 22 million requests in its busiest week with 96% of input tokens served from cache, while its GLM-5.3 deployment changed 46 times in 30 days."
+description: "Curve Bender, an internal pilot on llm-d, answered 22 million requests in one week with 96% of input tokens served from cache, while its GLM-5.3 deployment changed 46 times in 30 days."
 slug: running-llm-d-in-production
 date: 2026-12-09T09:00
 
@@ -35,7 +35,7 @@ The hard part of running your own inference is [the jump from a single server to
 
 More companies are making that jump as coding agents spread through their engineering teams. Enterprise Technology Research puts open-weight models at [34% of enterprise token usage](https://techstrong.ai/articles/open-weight-ai-models-expected-to-capture-41-of-enterprise-token-usage/), up from 23% a year earlier, and Revolut [has said publicly](https://www.theregister.com/ai-and-ml/2026/11/03/british-fintech-revolut-slashes-ai-coding-costs-10x-by-cutting-out-claude-and-going-self-hosted/5307345) that it serves GLM on 56 GPUs of its own for about 2,000 engineers.
 
-IBM Research and Red Hat [made the same jump](https://www.linkedin.com/feed/update/urn:li:ugcPost:7503059812943917057/) with [Curve Bender](https://www.forbes.com/sites/keithferrazzi/2026/12/09/how-leaders-can-scale-ai-without-letting-costs-outrun-value/), an internal production pilot where Day 2 meets people who use the service every day. It has served production traffic for more than four months. In its busiest week so far, the seven days to December 11, its five models answered 22 million requests for dozens of teams, reading 1.9 trillion input tokens and writing 20 billion output tokens. The engines found 96% of that input already in cache. Over one 30-day stretch the GLM-5.3 deployment changed 46 times while it served. More than 140 of the changes it runs on have already merged upstream, so a team making the same move starts from what already runs in production.
+IBM Research and Red Hat [made the same jump](https://www.linkedin.com/feed/update/urn:li:ugcPost:7503059812943917057/) with [Curve Bender](https://www.forbes.com/sites/keithferrazzi/2026/12/09/how-leaders-can-scale-ai-without-letting-costs-outrun-value/), an internal production pilot where Day 2 meets people who use the service every day. It has served production traffic for more than four months. In the seven days to December 11, its five models answered 22 million requests for dozens of teams, reading 1.9 trillion input tokens and writing 20 billion output tokens. The engines found 96% of that input already in cache. Over one 30-day stretch the GLM-5.3 deployment changed 46 times while it served. More than 140 of the changes it runs on have already merged upstream, so a team making the same move starts from what already runs in production.
 
 <!-- truncate -->
 
