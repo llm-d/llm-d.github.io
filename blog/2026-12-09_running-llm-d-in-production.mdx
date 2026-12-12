@@ -1,0 +1,221 @@
+---
+title: "Day 2 with llm-d: Measurements from Production"
+description: "Curve Bender, an internal pilot on llm-d, answered 22 million requests in one week with 96% of input tokens served from cache, while its GLM-5.3 deployment changed 46 times in 30 days."
+slug: running-llm-d-in-production
+date: 2026-12-09T09:00
+
+authors:
+  - maroonayoub
+  - chcost
+  - robshaw
+  - niliguy
+  - vitabortnikov
+  - darrellreimer
+  - taneemibrahim
+
+tags: [blog, inference, kv-cache, scheduling]
+---
+
+export const ThemedImg = ({src, alt}) => (
+  <img className="figure-themed" src={src} alt={alt} style={{'--figure-dark': `url(${src.replace('.png', '-dark.png')})`}} />
+);
+
+export const Figure = ({src, alt, children, size = 'standard'}) => (
+  <figure className={`glm-figure glm-figure--${size}`}>
+    <ThemedImg src={src} alt={alt} />
+    <figcaption>
+      {children}
+    </figcaption>
+  </figure>
+);
+
+# Day 2 with llm-d: Measurements from Production
+
+The hard part of running your own inference is [the jump from a single server to production-grade distributed inference](https://www.redhat.com/en/blog/beyond-model-why-intelligent-infrastructure-next-ai-frontier). Day 1 of that jump is making inference efficient, and llm-d's [model guides](https://llm-d.ai/docs/well-lit-paths/models) package it: a team starts from a tested configuration for its model and accelerator. Day 2 starts once teams depend on the endpoint. Dozens of them share it, it has to stay up for months, and the engines under it still need upgrades. That work is at the center of [llm-d 1.0](https://llm-d.ai/blog/llm-d-v1.0-state-of-the-art-inference-ready-for-day-2).
+
+More companies are making that jump as coding agents spread through their engineering teams. Enterprise Technology Research puts open-weight models at [34% of enterprise token usage](https://techstrong.ai/articles/open-weight-ai-models-expected-to-capture-41-of-enterprise-token-usage/), up from 23% a year earlier, and Revolut [has said publicly](https://www.theregister.com/ai-and-ml/2026/11/03/british-fintech-revolut-slashes-ai-coding-costs-10x-by-cutting-out-claude-and-going-self-hosted/5307345) that it serves GLM on 56 GPUs of its own for about 2,000 engineers.
+
+IBM Research and Red Hat [made the same jump](https://www.linkedin.com/feed/update/urn:li:ugcPost:7503059812943917057/) with [Curve Bender](https://www.forbes.com/sites/keithferrazzi/2026/12/09/how-leaders-can-scale-ai-without-letting-costs-outrun-value/), an internal production pilot where Day 2 meets people who use the service every day. It has served production traffic for more than four months. In the seven days to December 11, its five models answered 22 million requests for dozens of teams, reading 1.9 trillion input tokens and writing 20 billion output tokens. The engines found 96% of that input already in cache. Over one 30-day stretch the GLM-5.3 deployment changed 46 times while it served. More than 140 of the changes it runs on have already merged upstream, so a team making the same move starts from what already runs in production.
+
+<!-- truncate -->
+
+:::note Scope of these numbers
+
+The numbers in this post are production measurements from a pilot shared by dozens of teams across research, engineering and business units. Their work ranges from coding and chip-design agents to batch jobs, and each figure names the window it covers. Failure drills and A/B tests ran on staging deployments.
+
+:::
+
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-headline-service.png" alt="Four headline numbers for the pilot: 22 million requests in one week, 1.9 trillion input tokens and 20 billion output tokens in that week, 96% of input tokens served from cache, and 46 changes to the GLM-5.3 deployment in 30 days while it served." size="wide">
+Figure 1: The pilot's five models on llm-d. Requests, tokens and the cached share cover the seven days to December 11. The change count covers 30 days of the GLM-5.3 deployment.
+</Figure>
+
+## The pilot serves long prompts that mostly repeat
+
+**The engines read about 91 tokens for every token they write.** Most of the work is reading a prompt the engines have largely seen before, so most of the stack exists to keep that context and send the next turn back to it.
+
+[Red Hat's EnMaaS pilot](https://www.redhat.com/en/blog/EnMaaS-Red-Hat-pilot-for-open-source-inference), built on the open source [Praxis](https://www.cncf.io/projects/praxis/) AI gateway, is one way people reach the service. It gives developers access to all of the service's models, served with llm-d in partnership with IBM Research. [IBM Research's chip-design study](https://research.ibm.com/blog/open-agent-factories-and-distributed-inference-for-chip-design) describes a different workload, where agents return to the same source code and design constraints after each round of synthesis. Both send a long prompt with a small addition at the end, and the model answers with a tool call or a short edit.
+
+A turn repeats most of what the turn before it sent, so an engine that still holds the earlier KV cache computes only the part that changed. That is why the engines found 96% of the input already in cache in the week to December 11, which left about 79 billion of its 1.9 trillion tokens to compute.
+
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-tokens-by-model.png" alt="Input tokens by model for one week, split into tokens served from cache and tokens computed, with output tokens as a thin bar underneath. GLM-5.3 read 946 billion input tokens and wrote 7.8 billion. DeepSeek-V4.1-Flash read 624 billion and wrote 7.0 billion. Inkling-2-Small read 211 billion and wrote 4.5 billion. Muse-Spark-Open read 65 billion and wrote 1.1 billion. Nemotron-3-Ultra read 17 billion and wrote 0.06 billion.">
+Figure 2: Input and output tokens by model for the seven days to December 11, on one scale. The orange segment is the input the engines computed. A larger cached share is better.
+</Figure>
+
+Dozens of teams share the endpoints, and their traffic mixes interactive agents, batch jobs and best-effort work across the Anthropic Messages, Chat Completions and Responses APIs. During that week GLM-5.3 streaming requests on H100 reached their first token in 2.1 s on average, on prompts that averaged 106,000 tokens. DeepSeek-V4.1-Flash averaged 1.1 s on prompts of 90,000 tokens.
+
+GLM-5.3 and DeepSeek-V4.1-Flash read 84% of that week's input tokens. Inkling-2-Small, Muse-Spark-Open and Nemotron-3-Ultra read the rest on the same stack.
+
+<details>
+<summary><strong>Pilot setup</strong></summary>
+
+* **Models and accelerators.** GLM-5.3 runs on H100s in groups of 32 GPUs, DeepSeek-V4.1-Flash on H200s and Muse-Spark-Open on GB200.
+
+* **Request path.** A proxy, the coordinator, a router for each phase, the tokenizer pool and two serving groups. Each tier runs at least two replicas.
+
+* **Client APIs.** Anthropic Messages, Chat Completions and Responses.
+
+* **Harnesses.** Claude Code, OpenCode, Pi, oh-my-pi, Codex, Crush and IBM Bob, along with clients built on the OpenAI SDK.
+
+* **Windows.** Requests, tokens, cache shares and latencies cover the seven days to December 11 unless a sentence or figure names another window.
+
+</details>
+
+## The stack starts from five measured features and adds six
+
+**The pilot starts from five features that an earlier post measured.**
+
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-stack-map.png" alt="The serving stack in four layers: operations, routing, cache and engine. Each layer lists its pieces, marked as established well-lit paths or newer pieces serving in the pilot." size="wide">
+Figure 3: The serving stack by layer. Grey boxes are established well-lit paths. Filled blue boxes are newer pieces that serve pilot traffic.
+</Figure>
+
+[Serving GLM-5.2 for Agentic Workloads on llm-d](https://llm-d.ai/blog/serving-glm-5-2-agentic-workloads-on-llm-d) measured the core of this stack on benchmarks. [Wide expert parallelism](https://llm-d.ai/docs/well-lit-paths/foundations/wide-expert-parallelism) spreads a model's experts across the GPUs of a group. [Prefill/decode disaggregation](https://llm-d.ai/docs/well-lit-paths/foundations/pd-disaggregation) gives prompt processing and token generation their own engines. Rebellions makes [the case for that split](https://rebellions.ai/splitting-inference-for-production-scale-part-1/) on NPUs with llm-d, and [MoRI in llm-d](https://llm-d.ai/blog/serving-long-context-workloads-with-llm-d-and-mori) measures it for GLM-5.3 on AMD MI355X. [Precise prefix-cache routing](https://llm-d.ai/docs/well-lit-paths/foundations/precise-prefix-cache-routing) sends a turn to the engine that holds its context, and a [tiered prefix cache](https://llm-d.ai/docs/well-lit-paths/foundations/tiered-prefix-cache) keeps that context in CPU memory after the GPU evicts it. Multi-token prediction drafts several tokens per decode step. GLM-5.3 runs on H100s in groups of 32 GPUs and DeepSeek-V4.1-Flash on H200s, and both use all five.
+
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-architecture.png" alt="One request through the serving stack. Clients reach a proxy and then the coordinator, which asks a router before the prefill phase and again before the decode phase. The routers hold flow control and the prefix-cache index, and call a tokenizer pool. Prefill and decode engines run in serving groups, the KV cache moves from prefill to decode, and KV events, snapshots and load flow back to the routers." size="wide">
+Figure 4: One request through the stack. The coordinator asks a router before each phase, so the decode engine is picked as prefill ends. Solid arrows carry the request. The dashed arrow carries KV events, snapshots and load from the engines back to the routers.
+</Figure>
+
+**Six pieces joined them in the pilot.**
+
+* **P2P prefix cache sharing.** When the engine that holds a conversation is busy, the router picks one with room and that engine [pulls the blocks from its peer](https://llm-d.ai/docs/well-lit-paths/foundations/enable-p2p-prefix-cache-sharing). [Pull, Don't Recompute](https://llm-d.ai/blog/p2p-kv-cache-sharing-llm-d) covers when a pull beats recomputing. The median pull took 25 ms. Over one day of GLM-5.3 traffic, the prefill engines computed 2.5% of prompt tokens and found the rest in a cache.
+
+  <ThemedImg src="/img/blogs/running-llm-d-in-production/pilot-token-sources.png" alt="One bar splitting GLM-5.3 prompt tokens on the prefill engines by where their KV cache came from: 72.9% GPU prefix cache, 22.9% CPU cache tier, 1.6% pulled from a peer and 2.5% computed." />
+
+* **Hybrid HiSparse offloading.** A long conversation's KV cache can outgrow the GPU memory of the engine decoding it. GLM-5.3 attends to a selected subset of earlier tokens at each step, so vLLM's [hybrid HiSparse](https://vllm.ai/blog/2026-09-08-glm53-part1-hybrid-sparse-offloading) keeps that subset on the GPU and moves the rest to host memory once the GPU cache is under pressure. Long conversations keep decoding on the same engines.
+
+* **Rendering the prompt once.** Before a prompt reaches a GPU it has to be rendered through the chat template and tokenized, and on a 100,000-token prompt that is a visible share of the wait for a first token. Left alone, the router, the prefill engine and the decode engine each do it. The router does it once on a pool of CPU workers that run the engine's own chat template and tokenizer, and both engines reuse the token IDs. vLLM's [guide to disaggregated serving](https://vllm.ai/blog/2026-09-29-disaggregated-serving-guide) describes the design. On DeepSeek-V4.1-Flash the median time to first token went from 1.28 s to 0.89 s, and on GLM-5.3 the gain grows with the prompt, from 11% at 30,000 tokens to 32% at 300,000 in an A/B test.
+
+* **Deferred decoding.** The [coordinator](https://github.com/llm-d/llm-d/tree/main/guides/coord-disaggregation) calls the router before each phase, so the decode engine is chosen when prefill finishes, on the load at that moment. The guide's benchmark shows 4% to 10% more throughput and 15% lower p99 time to first token under bursts. GLM-5.3 and DeepSeek-V4.1-Flash serve through it.
+
+* **Trained drafters.** GLM-5.3 drafts three tokens per step with MTP. vLLM also supports [trained drafters](https://docs.vllm.ai/en/latest/features/speculative_decoding/), and two other models in the pilot, Inkling-2-Small and Muse-Spark-Open, serve with DSpark drafters. One of them runs [adaptive verification](https://vllm.ai/blog/2026-08-14-dspark-adaptive-verification), which sizes the verify step per request. Inferact and Red Hat AI publish [drafters for more open models](https://vllm.ai/blog/2026-12-01-inferact-redhat-speculative-decoding) through the Speculators project.
+
+* **MoE megakernels.** vLLM's [megakernel backends](https://docs.vllm.ai/en/latest/serving/expert_parallel_deployment/) run the dispatch, expert math and combine of a mixture-of-experts layer as one fused kernel on Blackwell-class GPUs. FlashInfer's [MegaMoE post](https://flashinfer.ai/2026/09/22/mega-moe.html) describes the kernel and measures it on DeepSeek-V4. The pilot's models on GB200 serve with them, and the [DeepSeek-V4 model guide](https://llm-d.ai/docs/well-lit-paths/models/deepseek-v4) includes a layout that uses them.
+
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-render-once.png" alt="Grouped bars of time to first token with the prompt rendered at every stage and rendered once. Production traffic: DeepSeek-V4.1-Flash median 1.28 s to 0.89 s, GLM-5.3 mean 2.15 s to 1.64 s. A/B test on GLM-5.3 by prompt length: 1.13 s to 1.00 s at 30K tokens, 1.74 s to 1.38 s at 110K and 3.16 s to 2.14 s at 300K." size="wide">
+Figure 5: Time to first token with the prompt rendered at every stage and rendered once. The two groups on the left are production traffic before and after the change. The three on the right are an A/B test on a GLM-5.3 staging deployment at three prompt lengths. Lower is better.
+</Figure>
+
+| Time to first token, vLLM Python frontend | Rendered at every stage | Rendered once |
+| --- | --- | --- |
+| DeepSeek-V4.1-Flash, production, median | 1.28 s | **0.89 s** |
+| GLM-5.3, production, mean | 2.15 s | **1.64 s** |
+| GLM-5.3, staging A/B, 30K-token prompts | 1.13 s | **1.00 s** |
+| GLM-5.3, staging A/B, 110K-token prompts | 1.74 s | **1.38 s** |
+| GLM-5.3, staging A/B, 300K-token prompts | 3.16 s | **2.14 s** |
+
+## Day 2 operations are service decisions
+
+**A model guide gives a starting configuration, and a load test tells how much that configuration can carry.** What happens when a component dies, who waits when more work arrives than the engines can accept, and what users see while the engines underneath them are replaced are service decisions. In November, 99.97% of GLM-5.3 responses and more than 99.99% of DeepSeek-V4.1-Flash responses carried no server error.
+
+### Flow control decides who waits when the pool fills
+
+**Every shared endpoint runs out of capacity at some hour, and flow control decides who waits.**
+
+The router queues requests by tenant within each priority band and holds best-effort traffic as capacity fills while it keeps admitting interactive work. [Multi-Tenant and Multi-Priority Model Serving with llm-d](https://llm-d.ai/blog/multi-tenant-multi-priority-model-serving-llm-d) describes the design, and the [flow control tuning guide](https://llm-d.ai/docs/operations/traffic/flow-control-tuning) covers the settings. Over one afternoon on GLM-5.3, interactive traffic grew from about 360 requests per minute to a peak of 860. Interactive p90 time to first token was 3.8 s before the rise and 4.0 s across the four busiest hours, and it stayed at or under 5.5 s in every five-minute window. Best-effort requests waited in the queue for 130 of those 240 minutes, and 51 of about 4,400 timed out there. Batch waited for 20 minutes at the peak, and the interactive band's p90 queue wait stayed at zero.
+
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-surge.png" alt="Requests per minute and p90 streaming time to first token by priority band over ten hours on GLM-5.3. Interactive traffic rises from about 360 to 860 requests per minute while its p90 time to first token stays near 4 seconds. Best-effort p90 rises to 120 seconds in the shaded stretches where it waits in the queue, and batch rises briefly at the peak." size="wide">
+Figure 6: GLM-5.3 requests per minute (top) and p90 streaming time to first token in five-minute windows (bottom), by priority band. In the shaded stretches best-effort requests wait in the queue, and the dotted stretch is 15 minutes in which none of them reached a first token. The lower panel uses a log scale, and its top bucket includes waits of 120 seconds or longer.
+</Figure>
+
+The same policy protects tenants from each other. When one batch tenant went from 9 requests per minute to 950 for five hours, interactive p90 moved from 3.7 s to a median of 4.7 s.
+
+Admission protects the wait for a first token. Once admitted, every stream shares decode capacity, and the gap between interactive chunks rose from a median of 46 ms to 60 ms as mean load went from 6 to 10 requests per decode engine.
+
+### Every tier runs as replicas, and every replica serves
+
+**Any tier between the client and the GPUs can fail or be replaced at any hour, so every tier runs as replicas and every replica serves.**
+
+A request passes a proxy, the coordinator, a router for each phase, the tokenizer pool and two serving groups. Each tier runs at least two replicas with a disruption budget, and a node drain or an upgrade takes one replica at a time.
+
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-ha.png" alt="The four tiers on the request path with their replicas and what one failure costs. Proxy: 2 replicas, a failure resets its connections. Coordinator and routers: 2 replicas each, all active, a failure costs the requests in flight on it. Tokenizer pool: 12 workers, a failure costs a render in flight. Serving groups: several per role, a failure ends its streams and later turns recompute their prefix elsewhere." size="wide">
+Figure 7: The GLM-5.3 request path by tier, with the replicas each tier runs and what the loss of one replica costs.
+</Figure>
+
+The router is the hard tier, because it holds state: which engine holds which prefix, and how much work each engine has in flight. Every router replica routes, and each builds its own prefix index from the engines' KV events. The separate indexes cost no cache affinity in a staging comparison, where the prefill engines found 80.5% of prompt tokens in cache with one router and 80.7% with two. A syncer shares the rest between replicas: the work in flight on each engine, the flow-control queues and the revision picked for a request during a roll. Mistral AI, which [serves open models in production on llm-d](https://github.com/llm-d/llm-d), contributed the [cross-replica syncer](https://github.com/llm-d/llm-d-router/pull/1921) and its Redis backend, and the pilot runs a peer-to-peer backend on the same interface. Cisco then [put flow control on the syncer](https://github.com/llm-d/llm-d-router/pull/4243), and since llm-d-router v1.1 a replica [holds lower-priority work](https://github.com/llm-d/llm-d-router/pull/4416) while a peer has interactive requests waiting.
+
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-router-state.png" alt="Two router replicas behind two proxies. Each replica holds its own copy of the prefix index, the in-flight load per engine and the flow-control queues. An arrow between the replicas carries load and queue depth through the syncer, and dashed arrows carry KV-cache events from the model servers to both replicas." size="wide">
+Figure 8: Two all-active router replicas and the state each one holds.
+</Figure>
+
+Losing a replica costs the requests in flight on it. In eight failure drills on a staging deployment, from a graceful restart to a hard kill, 1 of 339 requests was lost. A replacement replica loads KV snapshots from the engines and has a warm prefix index in about ten seconds.
+
+On the GPU side the unit of failure is the serving group, since the GPUs of a group share one model. When a group stops answering, the router takes its engines out of the pool, the group restarts as a unit, and the conversations it held recompute their prefix on another group.
+
+### The deployment changes while it serves
+
+**The GLM-5.3 deployment changed 46 times in 30 days while it served.**
+
+Those changes resized the prefill and decode pools, rolled the engines and swapped the routers. An engine roll is the delicate change: it replaces groups that hold live conversations, and a request needs its prefill and decode engines from the same build. A [DisaggregatedSet](https://llm-d.ai/docs/architecture/model-server-orchestration/disaggregatedset) owns both roles as one object for that reason. A change to either role creates a new revision of the whole set, and the controller replaces prefill and decode groups in step. Before a group is replaced the router stops assigning it work and its active streams finish, which took a median of 98 s for a prefill group and 169 s for a decode group over about five weeks of drains. Mistral AI contributed DisaggregatedSet to [LeaderWorkerSet](https://lws.sigs.k8s.io/docs/concepts/disaggregatedset/) and the [revision routing](https://github.com/llm-d/llm-d-router/pull/2141) to llm-d-router. The [safe rollouts guide](https://llm-d.ai/docs/operations/disaggregation/safe-rollouts) walks through the mechanism, and a [rollout visualizer](https://lws.sigs.k8s.io/disaggregated-set-trace-visualizer/) on the LeaderWorkerSet site replays it step by step.
+
+While two revisions serve, the router's [rollout screener](https://github.com/llm-d/llm-d-router/tree/main/pkg/epp/framework/plugins/requesthandling/screener/disaggregatedsetrollout) picks one for each request before scheduling runs. Prefill and decode come from the same revision, since two revisions can differ in KV layout or transfer protocol. Each revision's share of requests follows its share of Ready groups in the larger role, so a new revision with one decode group of ten takes about a tenth. [Revision affinity](https://github.com/llm-d/llm-d-router/pull/3456) keys the choice on the conversation's opening or a session identifier, so every turn lands on the revision that holds its KV cache, and a request [overflows to the other revision](https://github.com/llm-d/llm-d-router/pull/3560) when its own has no prefill room. Affinity and overflow shipped in llm-d-router v1.1.
+
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-roll-steps.png" alt="Four panels showing an engine roll for two prefill and four decode groups. Before the roll every group is on the old revision. Then one group per role drains. Then the first new groups are Ready and requests split 75% old and 25% new. At the end every group and every request is on the new revision. Under each panel is what the router does at that step." size="wide">
+Figure 9: An engine roll in four steps, drawn for a set of two prefill and four decode groups. The roll repeats the middle two steps until every group is replaced.
+</Figure>
+
+One engine roll replaced every serving group in 130 minutes, during which the proxy recorded about 105,000 successful responses and the router rejected no request for lack of capacity. A roll still costs cache, because a group's cache leaves with it. In an earlier roll the cached share on the prefill engines dipped from 95.9% to 90.8% while both revisions served.
+
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-roll.png" alt="Stacked area of GLM-5.3 requests completed per minute over three hours around one engine roll. Requests served by the old engine revision fade out and requests served by the new revision take over during the 130 minutes of the roll, while the total stays between 600 and 1,200 per minute." size="wide">
+Figure 10: GLM-5.3 requests completed per minute around one engine roll, by the engine revision that served them. The roll replaced every serving group while requests kept completing.
+</Figure>
+
+### A new router starts with the cache already indexed
+
+**A router rollout has to hand the prefix index to the new routers before they take traffic.**
+
+KV events report blocks as an engine stores and evicts them, so a router that starts mid-day gets a replay of recent events and nothing about the blocks cached earlier, and it would place those conversations on load alone, so their next turns would recompute context an engine already holds. With KV snapshots a starting router loads the full list of blocks from every engine, applies the events it buffered meanwhile and follows the live stream from there. llm-d-router v1.1 [reports how many engines are still indexed from live events only](https://github.com/llm-d/llm-d-router/pull/3694), so a rollout can wait on that number, and the engine side is a [proposed vLLM change](https://github.com/vllm-project/vllm/pull/57789).
+
+The pilot has upgraded routers by blue/green swap and by replacing one replica at a time. A swap brings up a second set of routers beside the serving set, and across ten swaps traffic moved to the new set in 7 to 17 s once it was warm. The [blue-green update guide](https://llm-d.ai/docs/operations/rollouts/blue-green-update) covers the pattern with traffic splitting and rollback. In a one-at-a-time replacement the other replicas keep routing while each new one warms up, and in one such replacement the cached share of prompt tokens on the prefill engines moved by 0.1 points, from 96.4%, over 18 minutes and about 20,000 responses.
+
+<Figure src="/img/blogs/running-llm-d-in-production/pilot-router-replace.png" alt="Two panels over 90 minutes around one in-place router replacement. The top panel shows scheduling decisions per minute moving from the four replicas serving at the start to four replacement replicas over 18 minutes, with the total staying near 2,000 per minute. The bottom panel shows the share of prompt tokens the prefill engines found in cache, 96.4% before and 96.4% after, with a dip to about 95% during the replacement." size="wide">
+Figure 11: One in-place router replacement on the GLM-5.3 deployment, with scheduling decisions per minute by router replica set (top) and the share of prompt tokens the prefill engines found in cache (bottom).
+</Figure>
+
+### Four measurements show where a user waited
+
+**To see where a user waited, we track admission delay, time to first token, the gap between streamed chunks and time to completion.** Beside them sit the computed share of prompt tokens and the number of serving groups ready for traffic. Those measurements separate a request that started late from one that streamed slowly, and both from a request that never got an engine. For a single request, [end-to-end tracing in llm-d](https://llm-d.ai/blog/end-to-end-and-fine-grained-tracing-in-llm-d) follows one trace ID from the gateway to the engine. llm-d ships [Grafana dashboards and alert rules](https://github.com/llm-d/llm-d/tree/main/guides/recipes/observability) for the engines, the router and the coordinator. The pilot runs 37 alert rules along the request path, so every stage has a rule that fires before clients see errors.
+
+## The changes go upstream first
+
+**More than 140 upstream changes the pilot runs on have merged since its first traffic.** They went to vLLM, llm-d-router and llm-d, and they cover what every production deployment runs into: prompts that have to render the same way on every turn to keep the prefix cache, engines that have to start quickly with a large cache tier, long tool calls that have to stream cheaply, and routers that have to keep an accurate picture of load through restarts and rollouts. The work reaches even the models' own chat templates. Z.ai merged a [change to the GLM-5.3 template](https://huggingface.co/zai-org/GLM-5.3/discussions/31) that keeps rendering fast in long conversations with many tool calls, and the same change is open for Muse Spark Open, Muse Glimmer and models from Cohere and Upstage.
+
+## Start from a model guide
+
+**Choose the [model guide](https://llm-d.ai/docs/well-lit-paths/models) closest to your model and accelerator, measure what your users send on the next turn, and add the pieces above as the measurements call for them.** P2P cache sharing, the coordinator and [all-active routers](https://llm-d.ai/docs/dev/operations/components/router-high-availability) each have a guide. [Tokenize once](https://github.com/llm-d/llm-d-router/issues/3656) is next to get its own.
+
+## What's Next
+
+**Each company that makes this move meets the same engineering work.**
+
+llm-d exists so that a company making this move starts from what others already run. [1.0](https://llm-d.ai/blog/llm-d-v1.0-state-of-the-art-inference-ready-for-day-2) shipped the first Day 2 paths. We see 2027 as the year Day 2 gets packaged the way Day 1 has been, with high availability, multi-cluster serving and rollouts as guides that come out of deployments like this one. The work happens in the SIGs: routing and high availability in [SIG Router](/community/sigs#sig-router-formerly-inference-scheduler), serving groups and rollouts in [SIG PD-Disaggregation](/community/sigs#sig-pd-disaggregation), the cache tiers in [SIG KV-Disaggregation](/community/sigs#sig-kv-disaggregation), and dashboards and alerts in [SIG Observability](/community/sigs#sig-observability). If your team is making that move, bring what you run into to one of them.
+
+## Get involved with llm-d
+
+* **Explore the code** → Browse our [GitHub organization](https://github.com/llm-d)
+
+* **Join our Slack** → [Get your invite](/slack) and talk to the maintainers and contributors
+
+* **Attend community calls** → All meetings are open. Add our [public calendar](https://red.ht/llm-d-public-calendar) (Wednesdays 12:30pm ET)
+
+* **Follow project updates** → [Twitter/X](https://twitter.com/_llm_d_), [Bluesky](https://bsky.app/profile/llm-d.ai) and [LinkedIn](https://www.linkedin.com/company/llm-d)
+
+* **Read the docs** → Visit our [community page](/community) for the quickstart, SIGs and the [public meeting calendar](https://llm-d.ai/community)
