@@ -34,7 +34,7 @@ The hard part of running your own inference is the jump from a single server to 
 
 We measured that work in CurveBender, an internal pilot at [IBM Research](https://research.ibm.com/blog/running-open-models-on-h100-gpus-with-llmd) and [Red Hat](https://www.redhat.com/en/blog/EnMaaS-Red-Hat-pilot-for-open-source-inference) that has served production traffic on llm-d for more than four months. In the seven days to December 11, its five models answered 22 million requests for dozens of teams, reading 1.9 trillion input tokens and writing 20 billion output tokens. The engines found 96% of that input already in cache. Over one 30-day stretch the GLM-5.3 deployment changed 46 times while it served. More than 140 of the changes the pilot runs on have merged upstream.
 
-We walk through the workload, the serving stack and the Day 2 operations behind it, from flow control under load and high availability across tiers to engine and router upgrades under live traffic.
+In this post, we share what we learned from operating distributed inference at this scale, how agentic workloads shaped our serving architecture, and how llm-d handles competing workloads, component failures and zero-downtime rolling upgrades.
 
 <!-- truncate -->
 
