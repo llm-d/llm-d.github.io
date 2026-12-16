@@ -955,7 +955,6 @@ damodaryekkuluri:
   image_url: https://avatars.githubusercontent.com/u/9444034?v=4
   socials:
     github: https://github.com/damodaryekkuluri
-    linkedin: damodar-yekkuluri-0b47059a
 
 pavanipenumalla:
   name: Pavani Penumalla
@@ -965,11 +964,3 @@ pavanipenumalla:
   socials:
     github: https://github.com/pavanipenumalla
 
-dbtmpl:
-  name: David Biertimpel
-  title: Machine Learning Engineer, TomTom
-  url: https://github.com/dbtmpl
-  image_url: https://avatars.githubusercontent.com/u/29232231?v=4
-  socials:
-    github: https://github.com/dbtmpl
-    website: https://dbtmpl.github.io/
