@@ -2,7 +2,7 @@
 title: "Benchmarking Multi-Turn Multimodal Serving in llm-d"
 description: "Evaluating llm-d Router against a Kubernetes Service baseline across 60 runs (concurrency 8 to 4,096) on 16× NVIDIA H200 GPUs serving Qwen3-VL-32B-Instruct on MMShopBench with NVIDIA AIPerf."
 slug: agentic-multimodal-benchmark-llm-d
-date: 2026-11-16
+date: 2026-12-21
 
 authors:
   - chenghsiangchiu
@@ -22,15 +22,15 @@ In two recent posts, [*Sticky Until Saturated: Token-Aware Routing in llm-d*](/b
 
 Single-turn benchmarks with uniform images do not reflect how interactive multimodal assistants behave in production. Real users hold multi-turn conversations (3 to 19 turns), build up large text and image histories (7.82 : 1 server-side prompt-to-output token ratio), and upload new photos mid-conversation (on Turn 2 or later) to compare items or refine a search.
 
-To measure llm-d Router on that workload, we ran a 60-run sweep on 16 × NVIDIA H200 (141 GB) GPUs arranged as 8 replicas with tensor parallelism (`TP=2`), serving `Qwen/Qwen3-VL-32B-Instruct` on vLLM `v0.30.0`. Using NVIDIA AIPerf (`v0.8.0`), we replayed multi-turn e-commerce shopping sessions from [**MMShopBench**](https://huggingface.co/datasets/kellyhao/mmshopbench) across 10 concurrency levels (`c = 8` to `4,096`, 3 iterations each, resetting all caches between runs). We compared two routing setups on the same 8 replicas:
-* **llm-d Router** (`aggregation-epp` Endpoint Picker): `token-producer` (`factor: 1024`), `prefix-cache-affinity-filter` (`affinityThreshold: 0.6`, `maxTTFTPenaltyMs: 36000`), and `token-load-scorer`.
-* **K8s Service** (`ClusterIP` baseline): Default Kubernetes `kube-proxy` load balancing across the same 8 vLLM replicas, each with vLLM's default automatic prefix caching enabled and a 20 GB CPU multimodal processor cache (`--mm-processor-cache-gb 20`).
+To measure llm-d Router on that workload, we ran a 60-run sweep on 16 × NVIDIA H200 (141 GB) GPUs arranged as 8 replicas with tensor parallelism (`TP=2`), serving `Qwen/Qwen3-VL-32B-Instruct` on vLLM `v0.30.0`. Using NVIDIA AIPerf (`v0.8.0`), we replayed multi-turn e-commerce shopping sessions from [**MMShopBench**](https://huggingface.co/datasets/kellyhao/mmshopbench) across 10 concurrency levels (`c = 8` to `4,096`, 3 iterations each, resetting all caches between runs). We compared two routing setups on the same 8 aggregated replicas (without encode/prefill/decode disaggregation):
+* **llm-d Router**: `token-producer` (`factor: 1024`), `prefix-cache-affinity-filter` (`affinityThreshold: 0.6`, `maxTTFTPenaltyMs: 36000`), and `token-load-scorer`.
+* **K8s Service**: Default Kubernetes `kube-proxy` load balancing across the same 8 vLLM replicas, each with vLLM's default automatic prefix caching enabled and a 20 GB CPU multimodal processor cache (`--mm-processor-cache-gb 20`).
 
 :::info[Headline results]
 
 * **Prefix-cache hit rate**: Across `c = 8..4,096`, llm-d Router stays at **85.3%–89.7%** (peaking at 89.7% at `c = 4,096`). At `c = 128..4,096`, where K8s Service spreads evenly across all 8 pods, K8s Service hits **49.0%–63.8%**—a gap of up to **+36.4 percentage points** (+74.2% relative) at `c = 256` (85.4% vs. 49.0%). At lower concurrency (`c = 8..64`), K8s Service reaches **68.7%–81.5%** because persistent HTTP keep-alive connections pin traffic to a subset of replicas (see Section 1 and Section 3).
 * **Throughput and latency**: At `c = 4,096`, llm-d Router raises client-reported total throughput (text input plus output tokens, excluding visual tokens) by **+54.0%** (`121,280.2` vs. `78,759.3 tok/s`) and output throughput by **+53.9%** (`34,233.3` vs. `22,246.1 tok/s`). Median TTFT (p50) is up to **2.60× lower** (at `c = 256`), tail TTFT at `c = 4,096` drops **3.94× at p90** and **5.51× at p99**, and median inter-token latency (ITL p50) drops **34.8%** (`92.43` vs. `141.86 ms`).
-* **Roofline accounting (server-side multimodal tokens)**: Modeling all 1,696 prompt tokens/turn (including visual tokens) at `c = 4,096`, K8s Service actually executes **1.38× more physical compute** per replica (`723.1` vs. `524.8` TFLOPS, or 36.6% vs. 26.5% of peak bfloat16) because 73.9% of its FLOPs go to compute-bound uncached prefill. llm-d Router does **27.4% fewer physical FLOPs**, allocates 55.2% of them to decode, and achieves `2,561.1` vs. `1,664.1` effective logical TFLOPS/replica once cached prefill is counted (**4.88×** vs. **2.30×** physical compute).
+* **Physical compute and per-step breakdown**: Modeling all 1,696 server-side prompt tokens/turn (including visual tokens) at `c = 4,096`, K8s Service executes **1.38× more physical compute** per replica (`723.1` vs. `524.8` TFLOPS, or 36.6% vs. 26.5% of peak bfloat16) because 73.9% of its floating-point operations (FLOPs) go to uncached prefill (`1,511` vs. `715` tokens/step). llm-d Router executes **27.4% fewer physical FLOPs**, directs 55.2% of them to decode, and cuts step time by `49.4 ms` (`141.86` to `92.43 ms`, −34.8%)—almost entirely from eliminating redundant prefill general matrix multiplications (GEMMs) while decode KV attention stays identical (~`26 ms`) across both arms.
 
 :::
 
@@ -122,49 +122,24 @@ Three behaviors matter most on MMShopBench:
 
 ## 3. Benchmark Results (`c = 8` to `4,096`)
 
-Each row reports the **3-iteration mean ± standard deviation** across the 60 runs (281,016 target requests per arm across 30 runs). llm-d Router completed 99.999% of requests (3 `503 Service Unavailable` errors total), and K8s Service completed 99.96% (108 transient `ServerDisconnectedError` / `ClientOSError` failures, 106 of them at `c = 1,024..4,096`).
+Each point plots the **3-iteration mean ± standard deviation** (shaded bands) across the 60 runs (281,016 target requests per arm across 30 runs). llm-d Router completed 99.999% of requests (3 `503 Service Unavailable` errors total), and K8s Service completed 99.96% (108 transient `ServerDisconnectedError` / `ClientOSError` failures, 106 of them at `c = 1,024..4,096`).
 
-**Note on throughput units:** `Client Total Throughput` follows AIPerf's definition (`(total_isl + total_osl) / benchmark_duration`) and counts **client text input tokens plus output tokens only**, excluding expanded visual tokens (matching the `2.54 : 1` client ratio). Including server-side visual tokens from `vllm:prompt_tokens`, `c = 4,096` processes `267,538` vs. `173,833` prompt tok/s (`301,771` vs. `196,079` server prompt + client output tok/s, +53.9%).
+**Note on throughput units:** `Client Token Throughput` follows AIPerf's definition (`(total_isl + total_osl) / benchmark_duration`) and counts **client text input tokens plus output tokens only**, excluding expanded visual tokens (matching the `2.54 : 1` client ratio). Including server-side visual tokens from `vllm:prompt_tokens`, `c = 4,096` processes `267,538` vs. `173,833` prompt tok/s (`301,771` vs. `196,079` server prompt + client output tok/s, +53.9%).
 
-| `c` | Routing Arm | TTFT p50 (ms) | TTFT p90 (ms) | TTFT p99 (ms) | ITL p50 (ms) | Client Total Throughput (text+out, tok/s) | Output Throughput (tok/s) | vLLM Prefix Cache Hit (%) |
-| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **8** | **llm-d Router** | 43.97 ± 0.56 | **132.96 ± 1.77** | 205.78 ± 6.50 | **10.99 ± 0.01** | **2,464.8 ± 2.6** | **695.8 ± 0.7** | **85.5%** |
-| 8 | K8s Service | **43.34 ± 0.48** | 137.95 ± 0.87 | **205.69 ± 2.81** | 11.05 ± 0.08 | 2,451.9 ± 16.2 | 691.7 ± 4.9 | 81.5% |
-| **16** | **llm-d Router** | **47.81 ± 0.41** | **135.18 ± 1.15** | **214.78 ± 2.44** | **11.13 ± 0.01** | **4,770.7 ± 14.4** | **1,346.4 ± 3.6** | **85.5%** |
-| 16 | K8s Service | 53.35 ± 0.87 | 164.35 ± 4.35 | 301.82 ± 33.87 | 11.25 ± 0.05 | 4,672.6 ± 16.2 | 1,318.7 ± 4.3 | 68.8% |
-| **32** | **llm-d Router** | 49.63 ± 0.14 | **137.45 ± 1.58** | **243.14 ± 8.28** | **11.45 ± 0.02** | **8,962.5 ± 5.2** | **2,529.9 ± 2.1** | **85.5%** |
-| 32 | K8s Service | **48.82 ± 0.22** | 157.31 ± 1.95 | 382.42 ± 27.20 | 11.70 ± 0.11 | 8,754.5 ± 99.5 | 2,471.2 ± 26.8 | 76.3% |
-| **64** | **llm-d Router** | **51.76 ± 0.17** | **145.89 ± 0.99** | **543.50 ± 44.10** | **12.10 ± 0.04** | **15,980.1 ± 102.9** | **4,510.0 ± 30.0** | **85.4%** |
-| 64 | K8s Service | 56.28 ± 1.21 | 205.62 ± 2.09 | 623.06 ± 19.74 | 12.76 ± 0.14 | 15,073.7 ± 61.3 | 4,256.3 ± 15.8 | 68.7% |
-| **128** | **llm-d Router** | **54.60 ± 0.57** | **160.26 ± 5.33** | **1,153.77 ± 87.90** | **13.40 ± 0.02** | **24,361.2 ± 121.1** | **6,878.6 ± 36.6** | **85.3%** |
-| 128 | K8s Service | 114.78 ± 3.66 | 301.30 ± 2.92 | 1,194.26 ± 54.78 | 15.27 ± 0.06 | 21,696.2 ± 216.2 | 6,123.8 ± 55.7 | 59.2% |
-| **256** | **llm-d Router** | **61.02 ± 0.23** | **259.16 ± 14.64** | **2,139.87 ± 32.45** | **15.19 ± 0.04** | **30,996.9 ± 306.3** | **8,746.7 ± 87.3** | **85.4%** |
-| 256 | K8s Service | 158.41 ± 3.56 | 645.55 ± 51.82 | 2,199.87 ± 68.56 | 20.57 ± 0.15 | 25,599.5 ± 107.2 | 7,227.3 ± 29.3 | 49.0% |
-| **512** | **llm-d Router** | **75.40 ± 0.44** | **388.62 ± 28.91** | **2,432.99 ± 94.55** | **19.24 ± 0.15** | **50,130.4 ± 234.6** | **14,140.6 ± 62.4** | **87.3%** |
-| 512 | K8s Service | 166.48 ± 3.30 | 764.72 ± 55.06 | 3,751.86 ± 119.07 | 26.72 ± 0.16 | 39,637.8 ± 285.9 | 11,192.3 ± 76.8 | 58.6% |
-| **1,024** | **llm-d Router** | **111.40 ± 0.49** | **542.66 ± 29.81** | **2,570.72 ± 66.51** | **27.99 ± 0.28** | **75,696.0 ± 1,749.2** | **21,362.9 ± 503.7** | **88.4%** |
-| 1,024 | K8s Service | 209.62 ± 4.85 | 1,090.89 ± 80.65 | 6,463.35 ± 69.69 | 42.68 ± 0.44 | 55,687.6 ± 25.9 | 15,728.2 ± 4.4 | 60.9% |
-| **2,048** | **llm-d Router** | **185.52 ± 1.60** | **824.97 ± 33.17** | **2,463.32 ± 22.97** | **47.93 ± 0.78** | **103,354.4 ± 1,894.8** | **29,171.3 ± 536.0** | **89.2%** |
-| 2,048 | K8s Service | 308.09 ± 6.64 | 2,415.11 ± 153.07 | 10,499.43 ± 225.35 | 75.75 ± 1.28 | 68,622.0 ± 203.2 | 19,372.8 ± 58.9 | 62.1% |
-| **4,096** | **llm-d Router** | **311.85 ± 1.61** | **1,014.91 ± 141.29** | **2,796.55 ± 50.28** | **92.43 ± 0.99** | **121,280.2 ± 2,853.3** | **34,233.3 ± 807.6** | **89.7%** |
-| 4,096 | K8s Service | 490.01 ± 9.07 | 3,997.23 ± 197.30 | 15,411.12 ± 92.66 | 141.86 ± 0.54 | 78,759.3 ± 800.5 | 22,246.1 ± 228.0 | 63.8% |
-
-<div style="text-align:center; margin:20px 0">
+<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px; margin:20px 0">
+  <img src="/img/blogs/agentic-multimodal-benchmarking/prefix_cache_hit_rate_vs_concurrency.png" alt="KV Prefix-Cache Hit Rate vs. Concurrency across llm-d Router and K8s Service" style="width:100%; height:auto" />
   <img src="/img/blogs/agentic-multimodal-benchmarking/ttft_p50_vs_concurrency.png" alt="TTFT p50 vs. Concurrency across llm-d Router and K8s Service" style="width:100%; height:auto" />
 </div>
 
-<div style="text-align:center; margin:20px 0">
+<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px; margin:20px 0">
   <img src="/img/blogs/agentic-multimodal-benchmarking/total_token_throughput_vs_concurrency.png" alt="Total Client Token Throughput (text plus output only, excluding visual tokens) vs. Concurrency across llm-d Router and K8s Service" style="width:100%; height:auto" />
-</div>
-
-<div style="text-align:center; margin:20px 0">
   <img src="/img/blogs/agentic-multimodal-benchmarking/itl_p50_vs_concurrency.png" alt="Inter-Token Latency p50 vs. Concurrency across llm-d Router and K8s Service" style="width:100%; height:auto" />
 </div>
 
 ### Key Takeaways from the Concurrency Sweep
 
-1. **Median and tail TTFT diverge sharply at `c ≥ 128`**: Below `c = 64`, both arms have low latency because the fleet is lightly loaded and K8s Service's keep-alive connections accidentally concentrate traffic on fewer pods. Starting at `c = 128`, cache misses force K8s Service replicas to re-run prefill (and the 27-layer ViT on image misses) across earlier turns, pushing TTFT p50 to `2.10×` higher at `c = 128` and `2.60×` higher at `c = 256` (`158.41` vs. `61.02 ms`). At `c = 512..4,096`, llm-d Router keeps TTFT p99 nearly flat (`2.43–2.80 s`), while K8s Service climbs to `15.41 s` (`5.51×` higher at `c = 4,096`).
-2. **Fewer prefill misses directly lower decode latency**: In aggregated serving, vision encoding, prefill, and decode share the same GPU streaming multiprocessors (SMs) and HBM3e bandwidth. Cutting redundant Turn 2+ prefills and balancing cold Turn 1 arrivals with `token-load-scorer` lowers ITL p50 across every high-concurrency point, ending 34.8% lower at `c = 4,096` while delivering +54.0% more client tokens per second.
+1. **Median and tail TTFT diverge sharply at `c ≥ 128`**: Below `c = 64`, both arms have low latency because the fleet is lightly loaded and K8s Service's keep-alive connections accidentally concentrate traffic on fewer pods (giving K8s Service 68.7%–81.5% cache hits). Starting at `c = 128`, cache misses drop K8s Service to 49.0% at `c = 256` (+36.4 percentage points behind llm-d Router at 85.4%) and force replicas to re-run prefill (and the 27-layer ViT on image misses) across earlier turns, pushing TTFT p50 to `2.10×` higher at `c = 128` (`114.78` vs. `54.60 ms`) and `2.60×` higher at `c = 256` (`158.41` vs. `61.02 ms`). At `c = 512..4,096`, llm-d Router keeps TTFT p99 nearly flat (`2.43–2.80 s`), reaching `1,014.91` vs. `3,997.23 ms` at p90 (`3.94×` lower) and `2,796.55` vs. `15,411.12 ms` at p99 (`5.51×` lower) at `c = 4,096`.
+2. **Fewer prefill misses directly lower decode latency**: In aggregated serving, vision encoding, prefill, and decode share the same GPU streaming multiprocessors (SMs) and HBM3e bandwidth. Cutting redundant Turn 2+ prefills and balancing cold Turn 1 arrivals with `token-load-scorer` lowers ITL p50 across every high-concurrency point, ending 34.8% lower at `c = 4,096` (`92.43` vs. `141.86 ms`) while delivering +54.0% more client tokens per second (`121,280.2` vs. `78,759.3 tok/s`; output throughput `34,233.3` vs. `22,246.1 tok/s`, +53.9%).
 
 ---
 
@@ -183,47 +158,46 @@ To understand where the +54% throughput gain comes from at the hardware level, w
     * **Decode (*C*<sub>decode</sub> ≈ 67.75 GFLOPs/token)**: 63.97 GFLOPs for linear projections plus `lm_head` (`2 × 31.98B`), plus 3.78 GFLOPs for causal attention (`4 × 64 × 64 × 128 × 1,804.5`).
     * **Uncached prefill (*C*<sub>prefill</sub> ≈ 67.91 GFLOPs/token)**: 62.41 GFLOPs for the 64 transformer layers' linear projections (`2 × 31.21B`; `lm_head` runs once per request) plus 1.78 GFLOPs for causal attention (mean prefix *S*<sub>in</sub> / 2 = 848) = **64.19 GFLOPs/token** for the language model alone. Adding the **27-layer** ViT (`vision_config.depth = 27`, `hidden_size = 1,152`, `intermediate_size = 4,304`, patch size 16, 2 × 2 spatial merge, plus 4 patch/DeepStack mergers; ~0.59B parameters) adds 5.52 GFLOPs per merged visual token (3.66 linear + 1.86 bidirectional attention at ~932 visual tokens/image), or **3.72 GFLOPs/prompt token** amortized across the 67.5% visual-token share, giving 67.91 GFLOPs/token.
 
-For each replica, let *R*<sub>out</sub> be the output token rate, *R*<sub>in</sub> be the **server-side multimodal** prompt token rate (measured from `vllm:prompt_tokens / benchmark_duration / 8`, which includes visual tokens at the 7.82 : 1 ratio), and *h* ∈ [0, 1] be the prefix-cache hit rate. We separate **Physical Compute (*P*<sub>phys</sub>)** (FLOPs executed on the GPUs for decode plus uncached prefill) from **Effective Logical Compute (*P*<sub>eff</sub>)** (total logical FLOPs completed, counting cached prefill tokens skipped via prefix caching), along with modeled HBM3e traffic (BW<sub>eff</sub>) and **Operational Intensity (OI)**:
+For each active replica (`N_active = 8` for both arms at `c ≥ 128`, and the actual count of non-idle pods per run at `c < 128` to account for Section 1's keep-alive skew), let *R*<sub>out</sub> be the output token rate (`output_token_throughput / N_active`), *R*<sub>in</sub> be the **server-side multimodal** prompt token rate (`vllm:prompt_tokens / benchmark_duration / N_active`, which includes visual tokens at the 7.82 : 1 ratio), and *h* ∈ [0, 1] be the prefix-cache hit rate. We model **Physical Compute (*P*<sub>phys</sub>)** (FLOPs executed on the GPUs for decode plus uncached prefill), modeled HBM3e memory traffic (BW<sub>eff</sub>), and step-averaged **Operational Intensity (OI<sub>phys</sub>)**:
 
 ```text
 P_phys (TFLOPS/replica) = [ C_decode × R_out + C_prefill × (1 − h) × R_in ] / 1,000
-P_eff  (TFLOPS/replica) = [ C_decode × R_out + C_prefill × R_in ] / 1,000
-
 BW_eff (TB/s/replica)   = [ f_step × (W_dec + B_dec × S_ctx × KV_bytes) + R_in × KV_bytes ] / 10^12
-OI_phys = P_phys / BW_eff,    OI_eff = P_eff / BW_eff     (FLOPs/Byte)
+OI_phys                 = P_phys / BW_eff     (FLOPs/Byte)
 ```
 
-where `f_step = 1,000 / ITL_p50` (steps/s) and `B_dec = R_out / f_step` (mean active decode batch size per replica). Because AIPerf ran with `--no-gpu-telemetry`, these are analytical estimates averaged over full runs (including ramp-up/ramp-down) rather than hardware performance counters; they omit activation traffic, KV-cache deduplication across shared prefixes, and `TP=2` NVLink AllReduce stalls.
+where `f_step = 1,000 / ITL_p50` (steps/s) and `B_dec = R_out / f_step` (mean active decode batch size per active replica). Because AIPerf ran with `--no-gpu-telemetry`, these are analytical estimates averaged over full runs (including ramp-up/ramp-down) rather than hardware performance counters; they omit activation traffic, KV-cache deduplication across shared prefixes, and `TP=2` NVLink AllReduce stalls.
 
 <div style="text-align:center; margin:20px 0">
-  <img src="/img/blogs/agentic-multimodal-benchmarking/hardware_roofline.png" alt="Hardware Roofline analysis on TP=2 NVIDIA H200 SXM plotting both physical compute P_phys and effective logical compute P_eff against Operational Intensity using server-side multimodal tokens" style="width:100%; height:auto" />
+  <img src="/img/blogs/agentic-multimodal-benchmarking/hardware_roofline.png" alt="Two-panel physical Roofline and per-step time breakdown on TP=2 NVIDIA H200 SXM at c = 4,096 separating batched GEMMs from decode KV attention" style="width:100%; height:auto" />
 </div>
 
 ### Two Operating Regimes (`c = 8..4,096`)
 
 #### Regime 1: Memory-bandwidth bound at low concurrency (`c = 8..32`)
-At `c = 8`, each replica runs with an active decode batch of *B*<sub>dec</sub> ≈ 1.0 (OI<sub>phys</sub> = 2.1 FLOPs/Byte on llm-d Router and 2.5 on K8s Service; across `c = 8..32`, OI<sub>phys</sub> stays in 2.1–10.7 FLOPs/Byte, well below OI<sub>ridge</sub> = 206.0). Streaming 64.0 GB of active BF16 weights at 7.2–7.7 TB/s takes 8.3–8.9 ms, plus roughly 1.0–1.5 ms for 128 `TP=2` NVLink AllReduce calls and scheduling overhead, yielding ~9.5–10.5 ms/token. Both arms sit right along the memory-bandwidth slope at `c = 8` (`10.99–11.05 ms` ITL p50, or `90.5–91.0 tok/s/user`).
+Because Section 1's keep-alive skew leaves idle pods under K8s Service at low concurrency (`N_active = 4–5` of 8 pods across the 3 iterations at `c = 8`, and `6–8` at `c = 32`, vs. `7–8` at `c = 8` and `8` at `c ≥ 16` for llm-d Router), we compute `c < 128` figures per active pod rather than dividing by 8. At `c = 8`, llm-d Router runs with *B*<sub>dec</sub> = 1.0 active decode token/step (*P*<sub>phys</sub> = 13.2 TFLOPS, OI<sub>phys</sub> = 2.3 FLOPs/Byte), while K8s Service's active pods run with *B*<sub>dec</sub> = 1.7 (*P*<sub>phys</sub> = 24.8 TFLOPS, OI<sub>phys</sub> = 4.2 FLOPs/Byte; ~1.9, ~28.7 TFLOPS, and ~4.9 FLOPs/Byte in iteration 1 with 4 active pods). Across `c = 8..32`, per-active-pod OI<sub>phys</sub> stays in 2.3–8.0 FLOPs/Byte on llm-d Router and 4.2–12.3 FLOPs/Byte on K8s Service—still well below OI<sub>ridge</sub> = 206.0. Streaming 64.0 GB of active BF16 weights at 7.2–7.7 TB/s takes 8.3–8.9 ms, plus roughly 1.0–1.5 ms for 128 `TP=2` NVLink AllReduce calls and scheduling overhead, yielding ~9.5–10.5 ms/token. Both arms sit right along the memory-bandwidth slope at `c = 8` (`10.99–11.05 ms` ITL p50, or `90.5–91.0 tok/s/user`).
 
-#### Regime 2: High concurrency and the compute split (`c = 128..4,096`)
-Evaluating the full multimodal token rates at `c = 4,096` (computed with exact 3-iteration means before rounding) shows how the two arms diverge:
+#### Regime 2: High concurrency and the per-step phase breakdown (`c = 128..4,096`)
+At `c ≥ 128`, all 8 pods are active (`N_active = 8`) for both arms. Evaluating the full multimodal token rates at `c = 4,096` (computed with exact 3-iteration means before rounding) shows how the two arms diverge:
 
 | Metric per Replica at `c = 4,096` | llm-d Router | K8s Service |
 | :--- | :---: | :---: |
 | Server-side multimodal input rate (*R*<sub>in</sub>) | **33,442.3 tok/s** | 21,729.1 tok/s |
 | Output token rate (*R*<sub>out</sub>) | **4,279.2 tok/s** | 2,780.8 tok/s |
 | Prefix-cache hit rate (*h*) / miss fraction (1 − *h*) | **89.66% / 10.34%** | 63.76% / 36.24% (3.50× misses) |
+| Tokens per step (*B*<sub>dec</sub> + *B*<sub>pref</sub>) | **715** (395 dec + 320 pref) | 1,511 (394 dec + 1,117 pref) |
 | Physical compute (*P*<sub>phys</sub>)* | **524.8 TFLOPS** (26.5% peak) | 723.1 TFLOPS (36.6% peak) |
 | — Decode FLOPs (`C_decode × R_out`) | **289.9 TFLOPS (55.2%)** | 188.4 TFLOPS (26.1%) |
 | — Uncached prefill + ViT FLOPs | **234.9 TFLOPS (44.8%)** | 534.7 TFLOPS (73.9%) |
-| Effective logical compute (*P*<sub>eff</sub>)* | **2,561.1 TFLOPS (4.88× *P*<sub>phys</sub>)** | 1,664.1 TFLOPS (2.30× *P*<sub>phys</sub>) |
-| Operational intensity (OI<sub>phys</sub> / OI<sub>eff</sub>) | 192.6 / 939.8 FLOPs/Byte | 408.1 / 939.1 FLOPs/Byte |
+| Modeled HBM3e bandwidth (BW<sub>eff</sub>) | **2.73 TB/s** (28.4% peak) | 1.77 TB/s (18.5% peak) |
+| Blended operational intensity (OI<sub>phys</sub>) | 192.6 FLOPs/Byte | 408.1 FLOPs/Byte |
 | Client throughput per GPU (text + out, excl. visual) | **7,580.0 tok/s/H200** | 4,922.5 tok/s/H200 |
 
-*\*If images hit vLLM's encoder/multimodal cache and ViT compute is excluded (`C_prefill = 64.19 GFLOPs/token`), `P_phys` is `511.9` vs. `693.8` TFLOPS/replica and `P_eff` is `2,436.6` vs. `1,583.2` TFLOPS/replica (within 4%–5%).*
+*\*If images hit vLLM's encoder/multimodal cache and ViT compute is excluded (`C_prefill = 64.19 GFLOPs/token`), `P_phys` is `511.9` vs. `693.8` TFLOPS/replica (within 3%–4%).*
 
-Two observations stand out in the Roofline plot and table:
-1. **The two arms do not share one flat physical TFLOPS ceiling**: Both carry the same active decode batch (*B*<sub>dec</sub> ≈ 395 tokens/step/replica), yet K8s Service executes **1.38× more physical compute** (`723.1` vs. `524.8` TFLOPS/replica). Because 73.9% of K8s Service's FLOPs go to uncached prefill, its workload sits past the ridge point (OI<sub>phys</sub> = 408.1 FLOPs/Byte) where large prefill matrix multiplications achieve higher FLOP utilization than memory-bandwidth-bound decode. llm-d Router stays near the ridge point (OI<sub>phys</sub> = 192.6 FLOPs/Byte), runs **27.4% fewer physical FLOPs**, and stays well below both roofline ceilings in physical terms (26.5% of dense BF16 peak, reflecting mixed decode bandwidth limits, chunked prefill-decode interleaving, and `TP=2` AllReduce overhead).
-2. **Higher physical FLOPs did not translate into higher throughput**: K8s Service spends `2.28×` more physical compute recomputing missed prefixes (`534.7` vs. `234.9` TFLOPS/replica), leaving only 26.1% of its FLOPs (`188.4` TFLOPS) for decode. llm-d Router devotes 55.2% of its physical FLOPs (`289.9` TFLOPS) to decode. Only when skipped cached prefill is added in (*P*<sub>eff</sub>) does llm-d Router sit above the 1,978 TFLOPS hardware ceiling (`2,561.1` TFLOPS, 1.29× *P*<sub>peak</sub>), compared to `1,664.1` TFLOPS (0.84× *P*<sub>peak</sub>) for K8s Service—not because the GPUs execute faster than peak, but because 89.7% of prompt tokens avoid recomputation entirely.
+Two observations stand out in the Roofline and per-step breakdown:
+1. **Sequential kernel phases explain why the blended dots sit below single-kernel ceilings and shift from 408.1 to 192.6 FLOPs/Byte**: In vLLM, batched linear GEMMs and decode KV attention run **sequentially** inside each step (step times add, `+`, rather than overlapping as `max`), so a single step-averaged dot sits well below both single-kernel ceilings (`26.5%` peak compute and `28.4%` `BW_eff` on llm-d Router). Split by phase (Panel A), both arms run **compute-bound** batched GEMMs far past the `206` ridge (`~715` vs. `~1,511` tokens/step; `OI ≈ 707` vs. `1,484 FLOPs/Byte`, taking `~45.8` vs. `~96.0 ms` at an illustrative 50% model FLOPs utilization (MFU) / `989 TFLOPS`, matching `peakPrefillThroughput: 15,751 tok/s ≈ 51%` peak) and **identical memory-bandwidth-bound** decode attention (`OI = 8.0 FLOPs/Byte` for 8:1 grouped-query attention (GQA), reading `~187 GB` of KV cache per step in `~26 ms` at 75% HBM3e bandwidth / `7.2 TB/s`). Blended `OI_phys` shifts from `408.1` to `192.6 FLOPs/Byte` (and step-averaged `BW_eff` rises from `1.77` to `2.73 TB/s`) because fewer redundant prefill tokens give decode attention a larger share of a shorter step—not because llm-d Router enters a memory-bound GEMM regime.
+2. **Higher physical FLOPs did not translate into higher throughput**: Panel B shows why. Both arms hold the same decode batch (*B*<sub>dec</sub> ≈ 395 tokens/step) and spend nearly identical time on decode GEMMs (`~25.6` vs. `~25.5 ms`), decode KV attention (`~26.0` vs. `~25.9 ms`), and residual overhead (`~20.7` vs. `~19.9 ms` for `TP=2` NVLink AllReduce, activations, prefill attention, 27-layer ViT, and scheduling). Nearly the entire `49.4 ms` step-time gap (`141.86` vs. `92.43 ms`, −34.8%) comes from uncached prefill GEMMs (`~70.5` vs. `~20.2 ms` at 50% MFU, a `50.3 ms` reduction). K8s Service burns `2.28×` more physical compute recomputing missed prefixes (`534.7` vs. `234.9` TFLOPS/replica), leaving only 26.1% (`188.4` TFLOPS) for decode, whereas llm-d Router devotes 55.2% (`289.9` TFLOPS) to decode and delivers **+54.0%** higher throughput per GPU (`7,580.0` vs. `4,922.5` client tok/s/H200).
 
 ### Serving Throughput–Interactivity Pareto Frontier
 
