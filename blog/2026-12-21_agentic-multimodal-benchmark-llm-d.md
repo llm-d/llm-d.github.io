@@ -8,6 +8,7 @@ authors:
   - chenghsiangchiu
   - xiyue
   - kaushikmitra
+  - abdullahgharaibeh
 
 tags: [blog, multimodal, agentic-inference, scheduling, vllm]
 ---
