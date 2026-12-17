@@ -30,11 +30,11 @@ To keep prefix-cache routing resilient through partial disruptions, llm-d combin
 
 Prefix-cache-heavy workloads—such as shared system prompts in enterprise assistants, coding agents, and multi-turn document workflows—often achieve 90%+ cache hit rates. In that regime, a cluster has two very different sustainable throughput limits: a high **warm** capacity `Q_warm` (when most prompt tokens are read from KV cache) and a much lower **cold** capacity `Q_cold` (when endpoints must recompute full prompts from scratch). In our 16× H200 benchmark (`12k` shared system prompt + `1.2k` question + `300` output tokens, ~73% baseline KV occupancy across 253 prefix groups), warm capacity exceeds cold capacity by roughly **5×**.
 
-Production clusters routinely run in the **bistable window** between those two limits: `Q_cold < Q_test < Q_warm`. When caches are warm, the cluster looks effortless—near-100% completion and sub-second TTFT. Now delete half the pods (for instance, during a node failure, preemption wave, or AZ disruption) without Flow Control enabled:
+Production clusters routinely run in the **bistable window** where offered load (`Q_load`) falls between those two limits: `Q_cold < Q_load < Q_warm`. When caches are warm, the cluster looks effortless—near-100% completion and sub-second TTFT. Now delete half the pods (for instance, during a node failure, preemption wave, or AZ disruption) without Flow Control enabled:
 
 1. **Unbounded local queues:** Incoming traffic keeps landing directly in the surviving vLLM pods' waiting queues, plus cold misses for prefixes that lived on the disrupted pods.
 2. **Sustained `load_override` storms:** Deep per-pod waiting queues and saturated KV caches push estimated TTFT far past the TTFT penalty threshold, causing `prefix-cache-affinity-filter` to break stickiness repeatedly—first across congested survivors, and then in a flood onto newly recreated empty pods the moment they pass readiness checks.
-3. **Cache collapse and lock-in:** Unbounded cold prefills evict warm KV blocks across both surviving and replacement pods. Effective cluster throughput drops below `Q_test`, keeping queues pinned above 2,000 requests and preventing recovery even after all 8 pods are healthy again.
+3. **Cache collapse and lock-in:** Unbounded cold prefills evict warm KV blocks across both surviving and replacement pods. Effective cluster throughput drops below `Q_load`, keeping queues pinned above 2,000 requests and preventing recovery even after all 8 pods are healthy again.
 
 ```mermaid
 flowchart LR
@@ -152,7 +152,7 @@ Both Flow Control configurations also improved substantially over our earlier ba
 
 ## Try It Yourself
 
-To make this setup easy to deploy and test without a 16-GPU cluster, we added **Use Case 3: Prefix-Cache Cascade Protection** to the [Flow Control guide](https://github.com/llm-d/llm-d/tree/main/guides/flow-control). Here is the core `EndpointPickerConfig` excerpt:
+To make this setup easy to deploy and test without a 16-GPU cluster, we added **Use Case 3: Prefix-Cache Cascade Protection** to the [Flow Control guide](https://github.com/llm-d/llm-d/tree/main/guides/flow-control). Both routing and admission work with either prefix-cache producer: the 16× H200 benchmarks above used `precise-prefix-cache-producer`, while the guide uses `approx-prefix-cache-producer` so you can try it without extra vLLM ZMQ event setup (swap in `precise-prefix-cache-producer` if your cluster already publishes KV events). Here is the core `EndpointPickerConfig` excerpt:
 
 ```yaml
 apiVersion: llm-d.ai/v1
