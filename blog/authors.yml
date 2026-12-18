@@ -948,3 +948,19 @@ taneemibrahim:
   socials:
     linkedin: taneemibrahim
     github: taneem-ibrahim
+
+saikatroyc:
+  name: Saikat Roychowdhury
+  title: Software Engineer, Google
+  url: https://github.com/saikat-royc
+  image_url: https://avatars.githubusercontent.com/u/63082967?v=4
+  socials:
+    github: https://github.com/saikat-royc
+
+dannawang:
+  name: Danna Wang
+  title: Software Engineer, Google
+  url: https://github.com/dannawang0221
+  image_url: https://avatars.githubusercontent.com/u/10007776?v=4
+  socials:
+    github: https://github.com/dannawang0221
