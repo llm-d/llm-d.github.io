@@ -22,7 +22,7 @@ In [*Sticky Until Saturated: Token-Aware Routing in llm-d*](/blog/sticky-until-s
 
 Running long-context, prefix-cache-heavy workloads raises a harder production reliability question: **what happens when a subset of pods is suddenly disrupted?** When warm throughput exceeds cold prefill capacity by roughly 3×–5×, a sudden loss of serving pods can turn `load_override` into a self-sustaining cascading overload ([llm-d-router#4042](https://github.com/llm-d/llm-d-router/issues/4042)). Per-pod waiting queues blow past the TTFT penalty threshold, spilling warm traffic onto cold or already-congested pods, evicting shared KV blocks across the fleet, and trapping completion rates near **30%–35%** even minutes after every replacement pod returns `Ready`.
 
-To keep prefix-cache routing resilient through partial disruptions, llm-d combines four composable mitigations across its routing and Flow Control layers: a **better TTFT estimator**, a **cold-target KV guard**, **EPP Flow Control**, and **prefix-cache-aware admission**. Evaluated on a **4-of-8 pod disruption** across 16× NVIDIA H200 GPUs (8 × TP=2, `Qwen/Qwen3-32B`), the cold-target guard cuts intra-outage `load_override` churn by **94.2%** (`793 → 46`); adding EPP Flow Control lifts completion from **33.8% → 90.2%** (with `0` HTTP `429`s and **99.9%** late cache hit rate); and layering **prefix-cache-aware admission** reaches **91.5%** completion with **0 timeouts**, **0 `load_override`s**, **0.33 s / 0.71 s** TTFT p50/p90, and peak GPU waiting queue cut from **2,373 → 9**.
+To keep prefix-cache routing resilient through partial disruptions, llm-d combines four composable mitigations across the Endpoint Picker (EPP) request path: a **better TTFT estimator**, a **cold-target KV guard**, **EPP Flow Control**, and **prefix-cache-aware admission**. Evaluated on a **4-of-8 pod disruption** across 16× NVIDIA H200 GPUs (8 × TP=2, `Qwen/Qwen3-32B`), the cold-target guard cuts intra-outage `load_override` churn by **94.2%** (`793 → 46`); adding EPP Flow Control lifts completion from **33.8% → 90.2%** (with `0` HTTP `429`s and **99.9%** late cache hit rate); and layering **prefix-cache-aware admission** reaches **91.5%** completion with **0 timeouts**, **0 `load_override`s**, **0.33 s / 0.71 s** TTFT p50/p90, and peak GPU waiting queue cut from **2,373 → 9**.
 
 <!-- truncate -->
 
@@ -50,37 +50,28 @@ flowchart LR
 
 ## Four Mitigations in `llm-d-router`
 
-Rather than packing ad-hoc heuristics into a single plugin, llm-d layers four composable mitigations across two parts of the Endpoint Picker (EPP) request path—**Routing Guards** in the scheduler and **Flow Control** (upstream queueing plus prefix-cache-aware admission) ahead of it—each addressing a distinct bottleneck the previous one cannot handle alone:
+Rather than packing ad-hoc heuristics into a single plugin, llm-d layers four composable mitigations along the Endpoint Picker (EPP) request path—upstream **Flow Control** queueing, post-dispatch **prefix-cache-aware admission**, and **Routing Guards** in the scheduler—each addressing a distinct bottleneck the previous one cannot handle alone:
 
-```mermaid
-flowchart LR
-    Req["Incoming Request"] --> Adm["prefix-cache-aware-admitter"]
-    Adm -->|"HTTP 429 (shed_cold)"| Drop["Fast-Fail Client"]
-    Adm -->|"admitted"| FC["EPP Flow Control (Q=8, KV=0.85, maxBytes 10Gi)"]
-    FC -->|"dispatch"| Aff["prefix-cache-affinity-filter (full, cold KV < 0.85)"]
-    Aff -->|"sticky or load_override"| Scorer["token-load-scorer + max-score-picker"]
-    Scorer --> Pod["vLLM Endpoint"]
-    Pod -. "ZMQ KV-cache events" .-> Aff
-    Pod -. "Scraped metrics (queue & KV)" .-> FC
-```
-
-*End-to-end request path through EPP (solid) and pod telemetry feedback (dashed): within the Flow Control layer, prefix-cache-aware admission filters cold sheddable requests once saturation reaches `0.85` while upstream queueing buffers excess demand; downstream in the scheduler, `prefix-cache-affinity-filter` guards `load_override` against congested cold targets.*
+<figure class="glm-figure glm-figure--wide">
+  <img src="/img/blogs/keeping-prefix-cache-routing-resilient-under-pod-disruptions/epp-request-path.svg" alt="End-to-end EPP request path: Incoming Request flows into EPP Flow Control (Q=8, KV=0.85, maxBytes 10Gi), dispatches to prefix-cache-aware-admitter (which fast-fails cold priority below 0 misses with HTTP 429 shed_cold to Fast-Fail Client when normalized saturation reaches 0.85), then enters scheduling through prefix-cache-affinity-filter (ttftEstimate full, cold KV below 0.85) and token-load-scorer plus max-score-picker to the vLLM Endpoint. Dashed telemetry shows ZMQ KV-cache events feeding both prefix-cache-aware-admitter and prefix-cache-affinity-filter, and scraped queue and KV metrics feeding both EPP Flow Control and prefix-cache-aware-admitter." style="border: 1px solid var(--ifm-color-emphasis-200); border-radius: 6px;" />
+  <figcaption>End-to-end request path through EPP (solid) and pod telemetry feedback (dashed): EPP Flow Control queues and dispatches requests upstream; after dispatch, <code>prefix-cache-aware-admitter</code> runs as a request-handling plugin ahead of scheduling—reading both ZMQ KV-cache events and scraped queue/KV metrics to shed cold lower-priority misses once normalized saturation reaches <code>0.85</code>; downstream in the scheduler, <code>prefix-cache-affinity-filter</code> guards <code>load_override</code> against congested cold targets.</figcaption>
+</figure>
 
 ### 1. Better TTFT Estimation
 
-The original estimator (`backlog` mode) estimated TTFT from in-flight prefill tokens. The updated default (`full` mode) additionally considers the arriving request's own cold prefill cost and waiting-queue delay once a pod reaches 95% KV usage or its concurrency limit—crediting warm pods for avoiding cold recomputation and surfacing congested pods earlier.
+The original estimator (`backlog` mode) estimated TTFT from in-flight prefill tokens. Starting in `llm-d-router` **v1.2+**, the updated default (`full` mode) additionally considers the arriving request's own cold prefill cost and waiting-queue delay once a pod reaches 95% KV usage or its concurrency limit—crediting warm pods for avoiding cold recomputation and surfacing congested pods earlier.
 
 ### 2. Cold-Target KV-Cache Guard
 
-Breaking stickiness only helps when a non-sticky pod actually has KV-cache headroom to absorb the spilled prompt. During a wide disruption, surviving pods are all heavily loaded, so spilling from one saturated pod to another only causes thrashing and cache eviction. To stop this churn, `prefix-cache-affinity-filter` now excludes already-congested non-sticky pods (those past a KV-cache usage threshold) from `load_override`—keeping requests sticky when the whole pool is saturated, while immediately allowing spillover onto freshly restarted pods with free KV headroom.
+Breaking stickiness only helps when a non-sticky pod actually has KV-cache headroom to absorb the spilled prompt. During a wide disruption, surviving pods are all heavily loaded, so spilling from one saturated pod to another only causes thrashing and cache eviction. To stop this churn, starting in `llm-d-router` **v1.2+**, `prefix-cache-affinity-filter` excludes already-congested non-sticky pods (default `maxColdKVCacheUsage: 0.85`) from `load_override`—keeping requests sticky when the whole pool is saturated, while immediately allowing spillover onto freshly restarted pods with free KV headroom.
 
 ### 3. EPP Flow Control
 
-Routing guards reduce peer-to-peer churn across saturated pods, but a routing filter still has to forward every request to some pod—so losing half the cluster still overflows vLLM's local waiting queues and floods replacement pods the moment they return `Ready`. [EPP Flow Control](https://llm-d.ai/docs/architecture/router/flow-control) intercepts traffic upstream of the scheduler, monitors pod queue depth and KV-cache utilization, and buffers excess requests in EPP memory whenever the serving pool is saturated. Keeping vLLM waiting queues shallow breaks the cascade and lets the cluster recover cleanly without rejecting requests.
+Routing guards reduce peer-to-peer churn across saturated pods, but a routing filter still has to forward every request to some pod—so losing half the cluster still overflows vLLM's local waiting queues and floods replacement pods the moment they return `Ready`. [EPP Flow Control](https://llm-d.ai/docs/architecture/router/flow-control) intercepts traffic upstream of the scheduler, monitors pod queue depth and KV-cache utilization, and buffers excess requests in EPP memory whenever the serving pool is saturated. Keeping vLLM waiting queues shallow breaks the cascade and lets the cluster recover cleanly without rejecting requests while buffer and TTL limits hold.
 
 ### 4. Prefix-Cache-Aware Admission
 
-Flow Control alone breaks the cascade, but cold misses targeting disrupted pods can still queue up and trickle onto surviving pods—evicting warm blocks and stretching tail latency. Sitting ahead of the scheduler, `prefix-cache-aware-admitter` always admits normal and high-priority traffic, and passes all requests when headroom is healthy. Once fleet saturation crosses a threshold, it lets warm lower-priority requests pass while immediately shedding cold lower-priority misses, protecting warm KV caches and keeping tail latency sub-second.
+Flow Control alone breaks the cascade, but cold misses targeting disrupted pods can still queue up and trickle onto surviving pods—evicting warm blocks and stretching tail latency. Running as a request-handling plugin after Flow Control dispatches a request and before scheduling, `prefix-cache-aware-admitter` always admits normal and high-priority traffic, and passes all requests when headroom is healthy. Once normalized fleet saturation crosses a threshold, it lets warm lower-priority requests pass while immediately shedding cold lower-priority misses, protecting warm KV caches and keeping tail latency sub-second.
 
 ## Experimental Setup
 
@@ -89,6 +80,7 @@ We evaluated these mitigations on **16× NVIDIA H200 (141 GB)** GPUs on GKE—8 
 <details>
 <summary><strong>Full router settings and workload definitions</strong></summary>
 
+- **Prefix-cache producer:** `precise-prefix-cache-producer` with default `speculativeIndexing: false` in Result 1, and `speculativeIndexing: true` / `speculativeLifecycleRelease: true` ([llm-d-router#4780](https://github.com/llm-d/llm-d-router/pull/4780)) in Result 2.
 - **Affinity filter:** `affinityThreshold: 0.80`, `peakPrefillThroughput: 15981` (calibrated for H200 TP=2), `maxTTFTPenaltyMs: 5000` (stricter than the `18000 ms` plugin default to exercise the saturation gate), `explorationProbability: 0`, `maxNumSeqs: 0`, `queueWaitKVCacheThreshold: 0.95`.
 - **Flow Control & admitter:** `utilization-detector` with `queueDepthThreshold: 8`, `kvCacheUtilThreshold: 0.85`, `metricsStalenessThreshold: "2s"`, `headroom: 0.0`. The admitter run sets `shedThreshold: 0.85`, `minHitRatio: 0.60`, with warmup at `priority: 0` and measurement traffic at `priority: -1`.
 - **Workload (4/8 pod outage & recovery):** 253 shared-prefix groups (`12k` system prompt + `1.2k` question + `300` output tokens, `seed=42`). Warmup at `12 QPS × 125 s`, followed by `20 QPS × 720 s` (`14,400` requests, `120 s` client timeout). At `+150 s`, 4 of 8 vLLM pods are force-deleted across GPU nodes (`167.5–171.4 s` outage until all 8 return `Ready` at `T_ready`). We report four windows: Pre-Outage (`0–150 s`), Outage (`T_kill..T_ready`), Recovery (`[T_ready, T_ready + 60 s]`), and Post-Recovery (`T_ready + 60 s..720 s`).
@@ -103,7 +95,7 @@ The reason is straightforward. For a 12k-token prompt at `15,981 tok/s`, pricing
 
 Inspecting the 5-second per-pod KV trace for the unguarded run showed that **752 of the 793 intra-outage overrides (94.8%)** fired when *every single* surviving pod was already at `≥ 85%` KV: **379 (47.8%)** straddled the 95% threshold (with the least-loaded pod between 85% and 94.9% KV), and **373 (47.0%)** occurred when all 4 surviving pods were already `≥ 95%` KV (queue-wait variance alone exceeding 5 s).
 
-Enabling the 85% cold-target KV-cache guard matched that trace prediction almost to the decimal:
+Enabling the 85% cold-target KV-cache guard matched that trace prediction within 0.6 percentage points:
 
 <figure class="glm-figure glm-figure--wide">
   <img src="/img/blogs/keeping-prefix-cache-routing-resilient-under-pod-disruptions/fig1-cold-target-guard-timeline.png" alt="Three-panel timeline comparing backlog (previous default), full without guard, and full with the cold-target KV-cache guard during a 4/8 pod outage with Flow Control OFF. Intra-outage load_overrides drop from 793 to 46 (-94.2%) versus 2 under backlog, outage and late-2m cache hit rates recover from 46.2%/51.6% to 50.5%/56.7%, and spillover onto empty 0%-KV replacement pods remains open at T_ready (500 to 549 overrides in 60s)." style="border: 1px solid var(--ifm-color-emphasis-200); border-radius: 6px;" />
@@ -133,7 +125,7 @@ Turning on EPP Flow Control (`utilization-detector`: `Q=8, KV=0.85`)—and optio
   <figcaption>Figure 2: 4/8 pod outage timeline (20 QPS × 720 s). Flow Control bounds vLLM waiting queues and restores full completion; adding prefix-cache-aware-admitter holds outage cache hit rate ≥ 80.4% with zero timeouts and zero load_overrides. (Note: Flow Control ON phase counts 45 / 41 / 30 omit 10 overrides landing across 5 s Prometheus scrape boundaries; exact cumulative deltas are 46 outage / 50 recovery / 30 post = 126 total.)</figcaption>
 </figure>
 
-| Metric (4/8 outage, 14,400 reqs) | FC OFF (routing guards) | FC ON | FC ON + Admitter |
+| Metric (4/8 outage, 14,400 reqs) | FC OFF (routing guards) | FC ON† | FC ON + Admitter† |
 | :--- | :---: | :---: | :---: |
 | Completed (`200 OK`) | `4,860` (`33.8%`) | **`12,993` (`90.2%`)** | **`13,170` (`91.5%`)** |
 | `120 s` timeouts / `HTTP 429` / resets\* | `9,528` / `0` / `12` | `1,388` / **`0`** / `19` | **`0`** / `1,195` / `35` |
@@ -145,14 +137,16 @@ Turning on EPP Flow Control (`utilization-detector`: `Q=8, KV=0.85`)—and optio
 
 *\*Resets are in-flight streams aborted when the 4 pods were force-deleted (`ClientPayloadError`, plus 1 `HTTP 503` on FC ON).*
 
+*†Result 2 config notes: All three Result 2 runs enabled `speculativeIndexing` and `speculativeLifecycleRelease` ([llm-d-router#4780](https://github.com/llm-d/llm-d-router/pull/4780), both `false` by default in `precise-prefix-cache-producer` and disabled in Result 1), which accounts for the slight difference between the Result 1 and Result 2 `FC OFF` baselines (`32.6%` OK / `1,148` overrides vs. `33.8%` OK / `1,015` overrides). In addition, `FC ON` and `FC ON + Admitter` ran just before the cold-target KV guard ([llm-d-router#5103](https://github.com/llm-d/llm-d-router/pull/5103)) merged, while `FC OFF` included it (`FC ON` saw `46` intra-outage overrides; `FC ON + Admitter` saw `0` even without the guard).*
+
 Both Flow Control configurations also improved substantially over our earlier baseline runs using the previous `backlog` estimator:
 
-- **Flow Control ON (no shedding):** Holding excess demand in EPP memory lifts completion from `33.8%` to **`90.2%`** with **0 `HTTP 429`s** and drains GPU queues back to `0` by `~500 s` (peak `195` vs. `2,373`). Compared to our earlier `backlog` + Flow Control run (`87.5%` OK, `1,775` timeouts, `35.10 s` TTFT p50, `93.7%` late-2m hit rate), once Flow Control prevented storms, `full` triggered a small, bounded batch of post-recovery `load_override`s (`126` total vs. `0` post-recovery under `backlog`) that rebalanced hot prefixes onto the 4 empty replacement pods instead of leaving survivors pinned near 99% KV—cutting timeouts by **22%**, dropping median TTFT **228×** (`35.10 s → 0.15 s`), and pushing late-2m cache hit rate to **`99.9%`**. The trade-off: cold misses targeting the 4 dead pods still enter surviving pods during the outage, causing `1,388` timeouts and a `69.1 s` TTFT p90 while the EPP queue drains.
-- **Flow Control ON + prefix-cache-aware admission:** By fast-failing cold `priority < 0` misses with `HTTP 429` once saturation hits `0.85`, the cluster completes **`91.5%`** of requests with **0 timeouts**, **0 `load_override`s**, a peak GPU waiting queue of **9**, and outage cache hit rate kept at **`84.8%`** (minimum `80.4%`). Full-run TTFT p90 drops to **`0.71 s`** (**3.1×** lower than our earlier `backlog` + admitter run's `2.22 s`), and the 60 s recovery window hits **`100.0%` OK** at `0.44 s / 0.87 s` TTFT p50/p90.
+- **Flow Control ON (no shedding):** Holding excess demand in EPP memory lifts completion from `33.8%` to **`90.2%`** with **0 `HTTP 429`s** and drains GPU queues back to `0` by `~500 s` (peak `195` vs. `2,373`). Compared to our earlier `backlog` + Flow Control run (`87.5%` OK, `1,775` timeouts, `35.10 s` TTFT p50, `93.7%` late-2m hit rate), once Flow Control prevented storms, `full` triggered a small, bounded batch of post-`T_ready` `load_override`s (`80` post-`T_ready` vs. `0` under `backlog`, or `126` total vs. `~30` total) that rebalanced hot prefixes onto the 4 empty replacement pods instead of leaving survivors pinned near 99% KV—cutting timeouts by **22%**, dropping median TTFT **228×** (`35.10 s → 0.15 s`), and pushing late-2m cache hit rate to **`99.9%`**. The trade-off: cold misses targeting the 4 dead pods still enter surviving pods during the outage, causing `1,388` timeouts and a `69.1 s` TTFT p90 while the EPP queue drains.
+- **Flow Control ON + prefix-cache-aware admission:** With all measurement traffic assigned `priority: -1` (making 100% of measured requests sheddable while warmup ran at `priority: 0`), fast-failing cold misses with `HTTP 429` once normalized saturation `S` hits `shedThreshold: 0.85` (around `72.3%` average KV when queues are empty, given `kvCacheUtilThreshold: 0.85`) lets the cluster complete **`91.5%`** of requests with **0 timeouts**, **0 `load_override`s**, a peak GPU waiting queue of **9**, and outage cache hit rate kept at **`84.8%`** (minimum `80.4%`). Full-run TTFT p90 drops to **`0.71 s`** (**3.1×** lower than our earlier `backlog` + admitter run's `2.22 s`), trading slightly lower completion (`91.5%` OK / `1,195` HTTP `429`s vs. `93.5%` OK / `~900` HTTP `429`s under `backlog` + admitter), while the 60 s recovery window hits **`100.0%` OK** at `0.44 s / 0.87 s` TTFT p50/p90.
 
 ## Try It Yourself
 
-To make this setup easy to deploy and test without a 16-GPU cluster, we added **Use Case 3: Prefix-Cache Cascade Protection** to the [Flow Control guide](https://github.com/llm-d/llm-d/tree/main/guides/flow-control). Both routing and admission work with either prefix-cache producer: the 16× H200 benchmarks above used `precise-prefix-cache-producer`, while the guide uses `approx-prefix-cache-producer` so you can try it without extra vLLM ZMQ event setup (swap in `precise-prefix-cache-producer` if your cluster already publishes KV events). Here is the core `EndpointPickerConfig` excerpt:
+To make this setup easy to deploy and test without a 16-GPU cluster, we added **Use Case 3: Prefix-Cache Cascade Protection** to the [Flow Control guide](https://llm-d.ai/docs/dev/well-lit-paths/foundations/flow-control). Both routing and admission work with either prefix-cache producer: the 16× H200 benchmarks above used `precise-prefix-cache-producer`, while the guide uses `approx-prefix-cache-producer` so you can try it without extra vLLM ZMQ event setup (swap in `precise-prefix-cache-producer` if your cluster already publishes KV events). Here is the core `EndpointPickerConfig` excerpt:
 
 ```yaml
 apiVersion: llm-d.ai/v1
@@ -164,7 +158,7 @@ plugins:
   - type: inflight-load-producer
     parameters:
       prefixMatchInfoProducerName: approx-prefix-cache-producer
-  # Recommended for fleet-wide outages (requires allow-experimental-plugins: true):
+  # Recommended for fleet-wide outages (requires EPP flag --allow-experimental-plugins=true):
   - type: prefix-cache-aware-admitter
     parameters:
       saturationDetectorRef: utilization-detector
@@ -176,7 +170,7 @@ plugins:
     parameters:
       prefixMatchInfoProducerName: approx-prefix-cache-producer
       affinityThreshold: 0.80
-      # Uses llm-d-router defaults: ttftEstimate=full,
+      # Uses llm-d-router v1.2+ defaults: ttftEstimate=full,
       # queueWaitKVCacheThreshold=0.95, maxColdKVCacheUsage=0.85.
       peakPrefillThroughput: 15928
       maxTTFTPenaltyMs: 5000

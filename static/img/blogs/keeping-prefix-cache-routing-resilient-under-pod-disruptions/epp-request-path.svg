@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="418" viewBox="0 0 1260 418" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+  <defs>
+    <marker id="arrow-main" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8.5" refY="5" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#334155"/>
+    </marker>
+    <marker id="arrow-red" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8.5" refY="5" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+    <marker id="arrow-teal" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8.5" refY="5" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrow-amber" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8.5" refY="5" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+  </defs>
+
+  <!-- Crisp white card canvas for legibility across light and dark themes -->
+  <rect x="0" y="0" width="1260" height="418" rx="10" fill="#FFFFFF"/>
+
+  <!-- EPP Container -->
+  <rect x="146" y="114" width="966" height="132" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <!-- EPP Container Header Pill on top border -->
+  <rect x="160" y="102" width="174" height="22" rx="11" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="247" y="117" text-anchor="middle" font-size="10.5" font-weight="700" fill="#475569" letter-spacing="0.4">ENDPOINT PICKER (EPP)</text>
+
+  <!-- Stage Eyebrows (carefully positioned with zero arrow overlap) -->
+  <text x="246" y="142" text-anchor="middle" font-size="10.5" font-weight="600" fill="#2563EB">1. Upstream queueing</text>
+  <text x="394" y="142" text-anchor="start" font-size="10.5" font-weight="600" fill="#7C3AED">2. Post-dispatch</text>
+  <text x="882" y="142" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0E7490">3. Scheduler (filter + score + pick)</text>
+
+  <!-- Fast-Fail Client (above admitter, zero crossings with telemetry) -->
+  <rect x="424" y="16" width="150" height="44" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.8"/>
+  <text x="499" y="43" text-anchor="middle" font-size="13.5" font-weight="700" fill="#991B1B">Fast-Fail Client</text>
+
+  <!-- Box 1: Incoming Request -->
+  <rect x="18" y="158" width="104" height="62" rx="8" fill="#F1F5F9" stroke="#475569" stroke-width="1.6"/>
+  <text x="70" y="185" text-anchor="middle" font-size="13" font-weight="700" fill="#1E293B">Incoming</text>
+  <text x="70" y="203" text-anchor="middle" font-size="13" font-weight="700" fill="#1E293B">Request</text>
+
+  <!-- Box 2: EPP Flow Control -->
+  <rect x="160" y="152" width="172" height="76" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8"/>
+  <text x="246" y="177" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1E3A8A">EPP Flow Control</text>
+  <text x="246" y="196" text-anchor="middle" font-size="11.5" font-weight="500" fill="#1D4ED8">Q = 8, KV = 0.85</text>
+  <text x="246" y="212" text-anchor="middle" font-size="11.5" font-weight="500" fill="#1D4ED8">maxBytes: 10Gi</text>
+
+  <!-- Box 3: prefix-cache-aware-admitter -->
+  <rect x="392" y="152" width="214" height="76" rx="8" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.8"/>
+  <text x="499" y="177" text-anchor="middle" font-size="12.5" font-weight="700" fill="#4C1D95">prefix-cache-aware-admitter</text>
+  <text x="499" y="196" text-anchor="middle" font-size="11.5" font-weight="500" fill="#6D28D9">shedThreshold: 0.85 (S)</text>
+  <text x="499" y="212" text-anchor="middle" font-size="11" font-weight="500" fill="#7C3AED">sheds cold prio &lt; 0</text>
+
+  <!-- Box 4: prefix-cache-affinity-filter -->
+  <rect x="666" y="152" width="214" height="76" rx="8" fill="#ECFEFF" stroke="#0891B2" stroke-width="1.8"/>
+  <text x="773" y="177" text-anchor="middle" font-size="12.5" font-weight="700" fill="#164E63">prefix-cache-affinity-filter</text>
+  <text x="773" y="196" text-anchor="middle" font-size="11.5" font-weight="500" fill="#0E7490">ttftEstimate: full</text>
+  <text x="773" y="212" text-anchor="middle" font-size="11.5" font-weight="500" fill="#0E7490">cold KV &lt; 0.85</text>
+
+  <!-- Box 5: token-load-scorer + max-score-picker -->
+  <rect x="944" y="152" width="154" height="76" rx="8" fill="#F0FDF4" stroke="#16A34A" stroke-width="1.8"/>
+  <text x="1021" y="177" text-anchor="middle" font-size="12.5" font-weight="700" fill="#14532D">token-load-scorer</text>
+  <text x="1021" y="194" text-anchor="middle" font-size="12" font-weight="700" fill="#15803D">+</text>
+  <text x="1021" y="211" text-anchor="middle" font-size="12.5" font-weight="700" fill="#14532D">max-score-picker</text>
+
+  <!-- Box 6: vLLM Endpoint -->
+  <rect x="1138" y="158" width="104" height="62" rx="8" fill="#FFF7ED" stroke="#EA580C" stroke-width="1.8"/>
+  <text x="1190" y="185" text-anchor="middle" font-size="13.5" font-weight="700" fill="#9A3412">vLLM</text>
+  <text x="1190" y="203" text-anchor="middle" font-size="13" font-weight="700" fill="#9A3412">Endpoint</text>
+
+  <!-- Main Request Path Arrows -->
+  <line x1="122" y1="190" x2="158" y2="190" stroke="#334155" stroke-width="2" marker-end="url(#arrow-main)"/>
+
+  <line x1="332" y1="190" x2="390" y2="190" stroke="#334155" stroke-width="2" marker-end="url(#arrow-main)"/>
+  <text x="361" y="181" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">dispatch</text>
+
+  <line x1="606" y1="190" x2="664" y2="190" stroke="#334155" stroke-width="2" marker-end="url(#arrow-main)"/>
+  <text x="635" y="181" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">admitted</text>
+
+  <line x1="880" y1="190" x2="942" y2="190" stroke="#334155" stroke-width="2" marker-end="url(#arrow-main)"/>
+  <text x="911" y="170" text-anchor="middle" font-size="10.5" font-weight="600" fill="#334155">sticky /</text>
+  <text x="911" y="183" text-anchor="middle" font-size="10.5" font-weight="600" fill="#334155">override</text>
+
+  <line x1="1098" y1="190" x2="1136" y2="190" stroke="#334155" stroke-width="2" marker-end="url(#arrow-main)"/>
+
+  <!-- Fast-Fail Upward Branch: admitter -> Fast-Fail Client -->
+  <line x1="499" y1="152" x2="499" y2="62" stroke="#DC2626" stroke-width="2" marker-end="url(#arrow-red)"/>
+  <rect x="510" y="74" width="150" height="24" rx="12" fill="#FEF2F2" stroke="#FECACA" stroke-width="1"/>
+  <text x="585" y="90" text-anchor="middle" font-size="11.5" font-weight="700" fill="#B91C1C">HTTP 429 (shed_cold)</text>
+
+  <!-- Telemetry Channel 1 (dashed teal): ZMQ KV-cache events -> affinity-filter & admitter -->
+  <path d="M 1172 220 L 1172 288 L 526 288 L 526 230" fill="none" stroke="#0D9488" stroke-width="2" stroke-dasharray="6,4" marker-end="url(#arrow-teal)"/>
+  <line x1="773" y1="288" x2="773" y2="230" stroke="#0D9488" stroke-width="2" stroke-dasharray="6,4" marker-end="url(#arrow-teal)"/>
+  <circle cx="773" cy="288" r="3.5" fill="#0D9488"/>
+  <rect x="884" y="275" width="180" height="26" rx="13" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.2"/>
+  <text x="974" y="292" text-anchor="middle" font-size="12" font-weight="600" fill="#0F766E">ZMQ KV-cache events</text>
+
+  <!-- Telemetry Channel 2 (dashed amber): Scraped metrics (queue & KV) -> admitter & EPP Flow Control -->
+  <path d="M 1208 220 L 1208 342 L 246 342 L 246 230" fill="none" stroke="#B45309" stroke-width="2" stroke-dasharray="6,4" marker-end="url(#arrow-amber)"/>
+  <line x1="472" y1="342" x2="472" y2="230" stroke="#B45309" stroke-width="2" stroke-dasharray="6,4" marker-end="url(#arrow-amber)"/>
+  <circle cx="472" cy="342" r="3.5" fill="#B45309"/>
+  <rect x="860" y="329" width="228" height="26" rx="13" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.2"/>
+  <text x="974" y="346" text-anchor="middle" font-size="12" font-weight="600" fill="#92400E">Scraped metrics (queue &amp; KV)</text>
+
+  <!-- Footer Legend -->
+  <line x1="250" y1="392" x2="282" y2="392" stroke="#334155" stroke-width="2" marker-end="url(#arrow-main)"/>
+  <text x="292" y="396" font-size="11.5" font-weight="500" fill="#475569">Request path</text>
+
+  <line x1="406" y1="392" x2="438" y2="392" stroke="#DC2626" stroke-width="2" marker-end="url(#arrow-red)"/>
+  <text x="448" y="396" font-size="11.5" font-weight="500" fill="#991B1B">Fast-fail (HTTP 429)</text>
+
+  <line x1="600" y1="392" x2="632" y2="392" stroke="#0D9488" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arrow-teal)"/>
+  <text x="642" y="396" font-size="11.5" font-weight="500" fill="#0F766E">ZMQ KV-cache events</text>
+
+  <line x1="808" y1="392" x2="840" y2="392" stroke="#B45309" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arrow-amber)"/>
+  <text x="850" y="396" font-size="11.5" font-weight="500" fill="#92400E">Scraped metrics (queue &amp; KV)</text>
+</svg>
