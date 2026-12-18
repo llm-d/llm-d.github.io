@@ -78,7 +78,7 @@ None of this is specific to coding. Any agent with long contexts, pauses, and mo
 
 ## Results
 
-![Throughput against load for LRU, CPU hints, ThunderAgent, and ThunderAgent with both hints](/img/blogs/kv-hints-agentic-stability/throughput-vs-load.png)
+![Throughput against load for LRU, CPU hints, ThunderAgent, and ThunderAgent with both hints](../static/img/blogs/kv-hints-agentic-stability/throughput-vs-load.png)
 
 *Session turns completed per second, per engine. Minutes 30 to 90. Higher is better. Each point is one run. Compare arms inside a panel, not across panels.*
 
@@ -115,7 +115,7 @@ Time to first token (TTFT) shows the same split.
 
 The chart below follows one load through a full run. It shows where the engines got their prompt tokens. This is 300 developers on the second seed, with one run per arm.
 
-![Share of prompt tokens read from cache over time, for LRU, CPU hints, ThunderAgent, and ThunderAgent with both hints](/img/blogs/kv-hints-agentic-stability/cache-over-time.png)
+![Share of prompt tokens read from cache over time, for LRU, CPU hints, ThunderAgent, and ThunderAgent with both hints](../static/img/blogs/kv-hints-agentic-stability/cache-over-time.png)
 
 *Share of prompt tokens read from cache, in a 5-minute rolling window, across the six engines. The rest were computed.*
 
