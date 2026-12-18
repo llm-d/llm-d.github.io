@@ -189,7 +189,9 @@ A policy can also react when an agent reports that a session has paused or ended
 
 A policy is not limited to leases. We added an option that drops the KV of a request with no session as soon as it finishes, so it does not take cache space from sessions. We have not measured it.
 
-**[PENDING: link to the public branch with the plugin and the replay client.]**
+Engines take hints only on a request. So a hint about a paused session waits for the next request to that engine. The prototype can also send hints straight to a tier that has its own endpoint, such as a cache daemon on the node. A session event can then act at once. For example, it can ask that tier to fetch a session's KV when the session resumes. We have tested this path only against a fake tier.
+
+The prototype plugin is on [this branch](https://github.com/kaushikmitr/llm-d-inference-scheduler/tree/kv-placement-poc/pkg/epp/framework/plugins/requesthandling/kvplacement). It is not merged. The replay client is not public yet.
 
 ## Limits
 
@@ -202,7 +204,7 @@ A policy is not limited to leases. We added an option that drops the KV of a req
 
 ## What is next
 
-We want to load a session's KV back before its next turn arrives. We also want to test other kinds of agents. If you run agents on llm-d, try a policy on your own traffic and tell us what you find on the [framework proposal](https://github.com/llm-d/llm-d-router/pull/5206).
+We want to load a session's KV back before its next turn arrives. We also want to test other kinds of agents. Multi-agent workloads are one case. There, an agent's KV sits idle while other agents run. [CacheScout](https://arxiv.org/abs/2608.14624) learns when each agent will return and ranks KV by that, inside the engine. We have not tested a learned policy like that on GPUs. If you run agents on llm-d, try a policy on your own traffic and tell us what you find on the [framework proposal](https://github.com/llm-d/llm-d-router/pull/5206).
 
 ## Acknowledgements
 
