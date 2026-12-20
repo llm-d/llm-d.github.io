@@ -882,7 +882,7 @@ onilgunawardana:
   name: Onil Gunawardana
   title: AMD
   url: https://rocm.blogs.amd.com/authors/onil-gunawardana.html
-  image_url: https://rocm.blogs.amd.com/_static/Onil-Gunawardana.jpg
+  image_url: /img/blogs/onil-gunawardana.jpg
   socials:
     linkedin: onilgunawardana
 
@@ -898,7 +898,7 @@ emadbarsoum:
   name: Emad Barsoum
   title: AMD
   url: https://rocm.blogs.amd.com/authors/emad-barsoum.html
-  image_url: https://rocm.blogs.amd.com/_static/emad-barsoum.jpeg
+  image_url: /img/blogs/emad-barsoum.jpeg
   socials:
     linkedin: ebarsoum
 
@@ -951,3 +951,19 @@ taneemibrahim:
   socials:
     linkedin: taneemibrahim
     github: taneem-ibrahim
+
+albertoperdomo2:
+  name: Alberto Perdomo
+  title: AI Systems Performance Engineer, Red Hat
+  image_url: /img/blogs/albertoperdomo.webp
+  socials:
+    github: https://github.com/albertoperdomo2
+    linkedin: albertoperdomo2
+
+rdoddaia:
+  name: Ramesh Doddaiah
+  title: Senior Principal Software Engineer, Red Hat
+  image_url: https://avatars.githubusercontent.com/u/284761970?v=4
+  socials:
+    github: https://github.com/rdoddaia
+    linkedin: rameshdoddaiah
