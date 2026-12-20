@@ -2,7 +2,7 @@
 title: "The Coordinator: Composable, Per-Phase Orchestration for Disaggregated Inference"
 description: "How the llm-d Coordinator moves orchestration off the decode pod, lets developers add steps in Go and operators assemble them in YAML, and schedules each phase when it runs."
 slug: coordinator-disaggregation-without-a-sidecar
-date: 2026-10-29T09:00
+date: 2026-12-20T09:00
 
 authors:
   - alexey
@@ -522,3 +522,7 @@ was the media entries in and the encoder transfer parameters out.
 The [Coordinator architecture guide](https://github.com/llm-d/llm-d-router/blob/main/docs/coordinator_architecture.md)
 covers the `RequestContext` fields, connector protocols, EPP integration
 and a complete example of writing and registering a step.
+
+## Acknowledgments
+
+One of the early proposals that shaped the Coordinator architecture was [Evolution of Disaggregated Scheduling](https://docs.google.com/document/d/1qsPx5fvNp1uYehG6VIy4jqLU2ndmMZGjXkmDMeOO7H0/edit) by [Abdullah Gharaibeh](https://github.com/ahg-g) and [Clayton Coleman](https://github.com/smarterclayton). They outlined a separation of concerns between coordination and endpoint picking, with the scheduler either in the request path or operating as an external service. The Coordinator described here adopts the first approach.
