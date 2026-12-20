@@ -879,7 +879,7 @@ onilgunawardana:
   name: Onil Gunawardana
   title: AMD
   url: https://rocm.blogs.amd.com/authors/onil-gunawardana.html
-  image_url: https://rocm.blogs.amd.com/_static/Onil-Gunawardana.jpg
+  image_url: /img/blogs/onil-gunawardana.jpg
   socials:
     linkedin: onilgunawardana
 
@@ -895,7 +895,7 @@ emadbarsoum:
   name: Emad Barsoum
   title: AMD
   url: https://rocm.blogs.amd.com/authors/emad-barsoum.html
-  image_url: https://rocm.blogs.amd.com/_static/emad-barsoum.jpeg
+  image_url: /img/blogs/emad-barsoum.jpeg
   socials:
     linkedin: ebarsoum
 
