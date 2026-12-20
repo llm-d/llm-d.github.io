@@ -445,6 +445,11 @@ small[class*='authorTitle_'] {
   margin-bottom: 0;
 }
 
+/* Figures with a dark rendition: swap it in on the dark theme. */
+[data-theme='dark'] img.figure-themed {
+  content: var(--figure-dark);
+}
+
 @media (max-width: 767px) {
   .glm-figure,
   .glm-figure--wide,
