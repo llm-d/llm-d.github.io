@@ -1,5 +1,5 @@
 ---
-title: "Keeping an Agentic Fleet Stable Under Load with KV Hints in llm-d"
+title: "Session Admission and KV Hints for a Stable Agentic Fleet in llm-d"
 description: "Agents pause and come back with long contexts. We let the llm-d router decide which sessions run and which KV the engines keep, and measured the effect on six B200 engines."
 slug: kv-hints-agentic-stability
 date: 2026-12-17T09:00
@@ -8,7 +8,7 @@ authors:
 tags: [blog, kv-cache, scheduling, agentic-inference]
 ---
 
-# Keeping an Agentic Fleet Stable Under Load with KV Hints in llm-d
+# Session Admission and KV Hints for a Stable Agentic Fleet in llm-d
 
 > **DRAFT.** Items marked **[PENDING]** wait for input from the authors.
 
@@ -189,7 +189,7 @@ A policy can also react when an agent reports that a session has paused or ended
 
 A policy is not limited to leases. We added an option that drops the KV of a request with no session as soon as it finishes, so it does not take cache space from sessions. We have not measured it.
 
-Engines take hints only on a request. So a hint about a paused session waits for the next request to that engine. The prototype can also send hints straight to a tier that has its own endpoint, such as a cache daemon on the node. A session event can then act at once. For example, it can ask that tier to fetch a session's KV when the session resumes. We have tested this path only against a fake tier.
+Engines take hints only on a request today. So a hint about a paused session waits for the next request to that engine. Both vLLM ([#57103](https://github.com/vllm-project/vllm/issues/57103)) and SGLang ([#45189](https://github.com/sgl-project/sglang/issues/45189)) have open proposals for hints that arrive with no request. The prototype can also send hints straight to a tier that has its own endpoint, such as a cache daemon on the node. A session event can then act at once. For example, it can ask that tier to fetch a session's KV when the session resumes. We have tested this path only against a fake tier.
 
 The prototype plugin is on [this branch](https://github.com/kaushikmitr/llm-d-inference-scheduler/tree/kv-placement-poc/pkg/epp/framework/plugins/requesthandling/kvplacement). It is not merged. The replay client is not public yet.
 
@@ -204,7 +204,9 @@ The prototype plugin is on [this branch](https://github.com/kaushikmitr/llm-d-in
 
 ## What is next
 
-We want to load a session's KV back before its next turn arrives. We also want to test other kinds of agents. Multi-agent workloads are one case. There, an agent's KV sits idle while other agents run. [CacheScout](https://arxiv.org/abs/2608.14624) learns when each agent will return and ranks KV by that, inside the engine. We have not tested a learned policy like that on GPUs. If you run agents on llm-d, try a policy on your own traffic and tell us what you find on the [framework proposal](https://github.com/llm-d/llm-d-router/pull/5206).
+We want to load a session's KV back into GPU memory before its next turn arrives. A first test on one idle engine suggests that this gain is small next to keeping the KV at all. With a 105,000-token context, the first token of the next turn took 0.13 s when the KV was still in GPU memory. It took 0.27 s when the KV was loaded from CPU memory on arrival, and 3.85 s when it was computed again. A one-token warm-up request sent ahead of the turn brought it back to 0.13 s. Under load the gap may be larger.
+
+We also want to test other kinds of agents. Multi-agent workloads are one case. There, an agent's KV sits idle while other agents run. [CacheScout](https://arxiv.org/abs/2608.14624) learns when each agent will return and ranks KV by that, inside the engine. We have not tested a learned policy like that on GPUs. If you run agents on llm-d, try a policy on your own traffic and tell us what you find on the [framework proposal](https://github.com/llm-d/llm-d-router/pull/5206).
 
 ## Acknowledgements
 
