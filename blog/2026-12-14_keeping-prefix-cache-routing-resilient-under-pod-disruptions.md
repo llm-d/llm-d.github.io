@@ -140,7 +140,7 @@ Both Flow Control configurations also improved substantially over our earlier ba
 
 ## Try It Yourself
 
-To make this setup easy to deploy and test without a 16-GPU cluster, we added **Use Case 3: Prefix-Cache Cascade Protection** to the [Flow Control guide](https://llm-d.ai/docs/dev/well-lit-paths/foundations/flow-control). Both routing and admission work with either prefix-cache producer: the 16× H200 benchmarks above used `precise-prefix-cache-producer`, while the guide uses `approx-prefix-cache-producer` so you can try it without extra vLLM ZMQ event setup (swap in `precise-prefix-cache-producer` if your cluster already publishes KV events). Here is the core `EndpointPickerConfig` excerpt:
+To make this setup easy to deploy and test without a 16-GPU cluster, we added **Use Case 3: Prefix-Cache Cascade Protection** to the [Flow Control guide](https://llm-d.ai/docs/dev/operations/traffic/flow-control#use-case-3-prefix-cache-cascade-protection). Both routing and admission work with either prefix-cache producer: the 16× H200 benchmarks above used `precise-prefix-cache-producer`, while the guide uses `approx-prefix-cache-producer` so you can try it without extra vLLM ZMQ event setup (swap in `precise-prefix-cache-producer` if your cluster already publishes KV events). Here is the core `EndpointPickerConfig` excerpt:
 
 ```yaml
 apiVersion: llm-d.ai/v1
