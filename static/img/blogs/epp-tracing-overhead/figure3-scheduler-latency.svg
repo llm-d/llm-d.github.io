@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 508" width="960" height="508" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs></defs>
+  <rect width="960" height="508" fill="#ffffff"/>
+  <text x="24.0" y="36.0" font-size="17" font-weight="650" fill="#0b0b0b" text-anchor="start">100% sampling raises EPP CPU and the share of slower scheduling decisions</text>
+  <text x="24.0" y="58.0" font-size="13" font-weight="400" fill="#52514e" text-anchor="start">Each dot is one run at 400 requests/s. Labels show the range at 100%.</text>
+  <g transform="translate(0,-28)">
+    <text x="84.0" y="124.0" font-size="13.5" font-weight="600" fill="#0b0b0b" text-anchor="start">Simulator</text>
+    <text x="540.0" y="124.0" font-size="13.5" font-weight="600" fill="#0b0b0b" text-anchor="start">Live vLLM</text>
+    <line x1="84.0" y1="288.0" x2="390.0" y2="288.0" stroke="#c3c2b7" stroke-width="1"/>
+    <text x="74.0" y="292.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">0.0</text>
+    <line x1="84.0" y1="250.5" x2="390.0" y2="250.5" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="74.0" y="254.5" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">0.2</text>
+    <line x1="84.0" y1="213.0" x2="390.0" y2="213.0" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="74.0" y="217.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">0.4</text>
+    <line x1="84.0" y1="175.5" x2="390.0" y2="175.5" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="74.0" y="179.5" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">0.6</text>
+    <line x1="84.0" y1="138.0" x2="390.0" y2="138.0" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="74.0" y="142.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">0.8</text>
+    <text x="26.0" y="213.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle" transform="rotate(-90 26 213.0)">EPP CPU (cores)</text>
+    <circle cx="107.2" cy="185.7" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="183.8" cy="182.4" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="260.2" cy="178.2" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="336.8" cy="160.9" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="122.2" cy="181.0" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="198.8" cy="184.6" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="275.2" cy="178.8" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="351.8" cy="161.6" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="137.2" cy="177.4" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="213.8" cy="182.8" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="290.2" cy="182.3" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="366.8" cy="148.8" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <text x="402.0" y="159.2" font-size="11.5" font-weight="600" fill="#0b0b0b" text-anchor="start">0.67–0.74</text>
+    <line x1="84.0" y1="472.0" x2="390.0" y2="472.0" stroke="#c3c2b7" stroke-width="1"/>
+    <text x="74.0" y="476.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">0</text>
+    <line x1="84.0" y1="434.5" x2="390.0" y2="434.5" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="74.0" y="438.5" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">1</text>
+    <line x1="84.0" y1="397.0" x2="390.0" y2="397.0" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="74.0" y="401.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">2</text>
+    <line x1="84.0" y1="359.5" x2="390.0" y2="359.5" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="74.0" y="363.5" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">3</text>
+    <line x1="84.0" y1="322.0" x2="390.0" y2="322.0" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="74.0" y="326.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">4</text>
+    <text x="122.2" y="492.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">Off</text>
+    <text x="198.8" y="492.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">1%</text>
+    <text x="275.2" y="492.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">10%</text>
+    <text x="351.8" y="492.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">100%</text>
+    <text x="237.0" y="516.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">EPP tracing sampling ratio</text>
+    <text x="26.0" y="397.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle" transform="rotate(-90 26 397.0)">Decisions over 100 µs (%)</text>
+    <circle cx="107.2" cy="452.0" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="183.8" cy="448.3" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="260.2" cy="444.7" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="336.8" cy="376.9" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="122.2" cy="451.2" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="198.8" cy="448.3" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="275.2" cy="444.3" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="351.8" cy="377.9" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="137.2" cy="447.2" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="213.8" cy="449.6" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="290.2" cy="447.4" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="366.8" cy="370.7" r="5.5" fill="#2a78d6" stroke="#ffffff" stroke-width="2"/>
+    <text x="402.0" y="378.3" font-size="11.5" font-weight="600" fill="#0b0b0b" text-anchor="start">2.51–2.70%</text>
+    <line x1="540.0" y1="288.0" x2="846.0" y2="288.0" stroke="#c3c2b7" stroke-width="1"/>
+    <text x="530.0" y="292.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">0.0</text>
+    <line x1="540.0" y1="250.5" x2="846.0" y2="250.5" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="530.0" y="254.5" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">0.2</text>
+    <line x1="540.0" y1="213.0" x2="846.0" y2="213.0" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="530.0" y="217.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">0.4</text>
+    <line x1="540.0" y1="175.5" x2="846.0" y2="175.5" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="530.0" y="179.5" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">0.6</text>
+    <line x1="540.0" y1="138.0" x2="846.0" y2="138.0" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="530.0" y="142.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">0.8</text>
+    <circle cx="639.8" cy="165.8" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="716.2" cy="175.3" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="792.8" cy="156.6" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="563.2" cy="181.6" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="731.2" cy="175.0" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="807.8" cy="154.3" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="578.2" cy="180.8" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="654.8" cy="179.7" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="593.2" cy="164.5" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="669.8" cy="171.9" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="746.2" cy="165.3" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="822.8" cy="151.3" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <text x="858.0" y="157.9" font-size="11.5" font-weight="600" fill="#0b0b0b" text-anchor="start">0.70–0.73</text>
+    <line x1="540.0" y1="472.0" x2="846.0" y2="472.0" stroke="#c3c2b7" stroke-width="1"/>
+    <text x="530.0" y="476.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">0</text>
+    <line x1="540.0" y1="434.5" x2="846.0" y2="434.5" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="530.0" y="438.5" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">1</text>
+    <line x1="540.0" y1="397.0" x2="846.0" y2="397.0" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="530.0" y="401.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">2</text>
+    <line x1="540.0" y1="359.5" x2="846.0" y2="359.5" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="530.0" y="363.5" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">3</text>
+    <line x1="540.0" y1="322.0" x2="846.0" y2="322.0" stroke="#e1e0d9" stroke-width="1"/>
+    <text x="530.0" y="326.0" font-size="11.5" font-weight="400" fill="#898781" text-anchor="end" font-variant-numeric="tabular-nums">4</text>
+    <text x="578.2" y="492.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">Off</text>
+    <text x="654.8" y="492.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">1%</text>
+    <text x="731.2" y="492.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">10%</text>
+    <text x="807.8" y="492.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">100%</text>
+    <text x="693.0" y="516.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">EPP tracing sampling ratio</text>
+    <circle cx="639.8" cy="449.5" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="716.2" cy="451.9" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="792.8" cy="395.2" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="563.2" cy="458.8" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="731.2" cy="452.4" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="807.8" cy="407.2" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="578.2" cy="456.1" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="654.8" cy="456.4" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="593.2" cy="443.1" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="669.8" cy="442.4" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="746.2" cy="423.9" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="822.8" cy="342.0" r="5.5" fill="#eb6834" stroke="#ffffff" stroke-width="2"/>
+    <text x="858.0" y="378.6" font-size="11.5" font-weight="600" fill="#0b0b0b" text-anchor="start">1.73–3.47%</text>
+  </g>
+</svg>
