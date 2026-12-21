@@ -26,7 +26,6 @@ We tested this on six engines by replaying recorded coding-agent sessions. These
 - **Hints added to it.** ThunderAgent with CPU and GPU hints beat ThunderAgent alone in all four runs where we tested both. The gain was 8% to 19%.
 - **Hints without ThunderAgent were enough at 300 developers, but not at 360.** At 300, CPU and GPU hints matched ThunderAgent on one seed and beat it by 18% on the other. At 360 they fell to about 0.3 turns per second per engine, while ThunderAgent held 0.5 or more.
 - **CPU hints alone helped too, but less.** They beat LRU in all eight paired runs. The gain was 1% to 8% while LRU still held, and 58% to 98% once it had collapsed.
-- **We do not claim a higher peak.** The best run reached 0.73 turns per second per engine. We did not run LRU at every load on the same sessions.
 
 You can also write your own policy. The last section shows how.
 
