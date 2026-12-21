@@ -1,0 +1,132 @@
+---
+title: "Scaling 256k-Token LLM Inference on TPUs with Tiered KV Caching in llm-d"
+description: "How llm-d, vllm-torchtpu, and TPU Sync combine approximate prefix-aware routing with a three-tier TPU HBM, Host DRAM, and Google Cloud Managed Lustre KV-cache hierarchy to cut median TTFT by up to 91.4% and boost input throughput by 1.66x on 256k-token coding traces."
+slug: scaling-256k-tpu-tiered-kv-cache-on-llm-d
+date: 2026-12-22T09:00
+
+authors:
+  - saikatroyc
+  - dannawang
+  - nishjain
+  - syedaanjum
+
+tags: [blog, vllm, tpu, kv-cache, storage, scheduling, agentic-inference, benchmarking, gke]
+---
+
+export const Figure = ({src, alt, children, size = 'standard'}) => (
+  <figure className={`glm-figure glm-figure--${size}`}>
+    <img src={src} alt={alt} />
+    <figcaption>
+      {children}
+    </figcaption>
+  </figure>
+);
+
+# Scaling 256k-Token LLM Inference on TPUs with Tiered KV Caching in llm-d
+
+Modern production LLM workloads are increasingly dominated by multi-turn agentic coding loops, repository-scale context windows, and shared enterprise tool definitions. In these workloads, input prompts routinely span tens to hundreds of thousands of tokens, and consecutive turns share 80% to 95% of their prefix history. Recomputing the KV-cache burns accelerator FLOPs during prefill and drives time-to-first-token (TTFT) from milliseconds into tens of seconds.
+
+Earlier llm-d TPU recipes took the first step beyond accelerator memory with two-tier local offloading (**TPU HBM → Host DRAM**) via [`tpu-inference`](https://github.com/vllm-project/tpu-inference). However, a node-local Host DRAM tier cannot share prefixes across replicas or preserve warm caches across pod restarts. To eliminate redundant prefill at cluster scale, the llm-d, [`vllm-torchtpu`](https://github.com/vllm-project/vllm-torchtpu), and [TPU Sync](https://github.com/google/tpu-sync/tree/main) communities introduced three-tier TPU offloading in [llm-d 1.0](https://github.com/llm-d/llm-d/releases/tag/v1.0.0) and published the benchmarked [llm-d tiered prefix-cache guide](https://llm-d.ai/docs/dev/well-lit-paths/foundations/tiered-prefix-cache), pairing approximate prefix-aware routing with a **TPU HBM → Pinned Host CPU RAM → Shared POSIX Storage** hierarchy (such as [Google Cloud Managed Lustre](https://cloud.google.com/products/managed-lustre)). Extending [vLLM](https://github.com/vllm-project/vllm) prefix caching beyond per-pod memory, this Kubernetes stack cuts median TTFT by **up to 91.4% (11.6x faster)** and delivers **1.66x (+66%) higher input token throughput** on 256k-token coding traces on Google Cloud TPU v7.
+
+<!-- truncate -->
+
+## End-to-end tiered KV-cache architecture on TPU
+
+Tiered KV-cache offloading and prefix-aware routing each reduce prefill overhead on their own, and pairing them reduces both prefill latency and cold-replica recomputation. When the router steers a request to a pod that already holds the prefix in HBM or local Host DRAM, the model server serves the hit at local memory speed without network storage hops. When a traffic burst or replica scale-up sends a request onto a cold pod, the shared storage tier eliminates full prefill recomputation by recalling precomputed KV blocks over the network.
+
+<Figure
+  src="/img/blogs/tpu-tiered-kv-cache/e2e-tpu-tiered-kv-architecture.png"
+  alt="End-to-end tiered KV-cache architecture combining Envoy proxy on the data path, llm-d Router (EPP) over ext_proc, vLLM TPU connectors, and shared POSIX storage on Kubernetes"
+  size="standard"
+>
+  <strong>Figure 1:</strong> End-to-end tiered KV-cache architecture combining llm-d prefix-aware routing (Envoy proxy querying llm-d Router over <code>ext_proc</code>), vLLM TPU connectors, and shared POSIX storage (such as Google Cloud Managed Lustre) on Kubernetes.
+</Figure>
+
+Every layer in this stack is built on standard upstream open-source components:
+
+| **Layer** | **Open-Source Component** |
+| :--- | :--- |
+| **Traffic & Prefix Routing** | [Gateway API Inference Extension](https://github.com/kubernetes-sigs/gateway-api-inference-extension) + [llm-d Router (EPP)](https://github.com/llm-d/llm-d-router/tree/v1.0.0/pkg/epp) ([`approx-prefix-cache-producer`](https://github.com/llm-d/llm-d-router/tree/v1.0.0/pkg/epp/framework/plugins/requestcontrol/dataproducer/approximateprefix), [`prefix-cache-scorer`](https://github.com/llm-d/llm-d-router/tree/v1.0.0/pkg/epp/framework/plugins/scheduling/scorer/prefix), [`inflight-load-producer`](https://github.com/llm-d/llm-d-router/tree/v1.0.0/pkg/epp/framework/plugins/requestcontrol/dataproducer/inflightload), [`token-load-scorer`](https://github.com/llm-d/llm-d-router/tree/v1.0.0/pkg/epp/framework/plugins/scheduling/scorer/tokenload) & [`max-score-picker`](https://github.com/llm-d/llm-d-router/tree/v1.0.0/pkg/epp/framework/plugins/scheduling/picker/maxscore)) |
+| **Observability & Performance Analysis** | Prometheus metrics & [llm-d Prism](https://github.com/llm-d/llm-d-prism) |
+| **Multi-Host Orchestration** | Kubernetes [LeaderWorkerSet (LWS)](https://github.com/kubernetes-sigs/lws) (with Ray coordinating multi-host vLLM workers across the TPU slice via `TPU_MULTIHOST_BACKEND=ray`) |
+| **Model Server & Kernels** | [`vllm-torchtpu`](https://github.com/vllm-project/vllm-torchtpu) |
+| **KV Transfer & Storage Tiers** | vLLM `KVConnectorBase_V1` (`TPUOffloadConnector` in [`tpu-inference`](https://github.com/vllm-project/tpu-inference), `TPURaidenOffloadingConnector` in [`vllm-torchtpu`](https://github.com/vllm-project/vllm-torchtpu) + [TPU Sync](https://github.com/google/tpu-sync/tree/main)) |
+
+Choose [`vllm-torchtpu`](https://github.com/vllm-project/vllm-torchtpu) with [TPU Sync](https://github.com/google/tpu-sync/tree/main) (default in llm-d 1.0) when you want PyTorch-native serving and full three-tier offloading (`HBM → Host DRAM → shared POSIX storage`) across replicas and pod restarts, or choose [`tpu-inference`](https://github.com/vllm-project/tpu-inference) if your serving stack is standardized on JAX and two-tier local offloading (`HBM → Host DRAM`) fits your working set. The sections below walk through the three-tier `vllm-torchtpu` and TPU Sync stack and 256k AgentX benchmarks first, followed by single- and multi-host DRAM offloading with `tpu-inference`.
+
+## Multi-tier offloading with vllm-torchtpu, TPU Sync, and Managed Lustre
+
+With the launch of [`vllm-torchtpu`](https://github.com/vllm-project/vllm-torchtpu) in [llm-d 1.0](https://github.com/llm-d/llm-d/releases/tag/v1.0.0), we introduced our latest PyTorch-native TPU serving stack alongside `TPURaidenOffloadingConnector` (powered by [TPU Sync](https://github.com/google/tpu-sync/tree/main)), enabling full multi-tier KV-cache storage offloading on TPU:
+
+1. [**`vllm-torchtpu`**](https://github.com/vllm-project/vllm-torchtpu): A vLLM platform plugin built on PyTorch and OpenXLA (`torch.compile(backend="tpu")`) with custom Pallas kernels for Ragged Paged Attention v3, hybrid linear attention (Gated DeltaNet), and fused Expert Parallelism.
+2. [**TPU Sync (`tpu-sync`)**](https://github.com/google/tpu-sync/tree/main) **& `TPURaidenOffloadingConnector`**: TPU Sync's KV-offload subsystem, where `KVCacheStore` tracks off-device block residency and orchestrates transfers through per-rank `KVCacheManager` workers that move TPU device buffers directly outside the Python runtime using a unified HBM/host block pool.
+3. **Storage Offloading to Google Cloud Managed Lustre**: Extends TPU Sync's capability with a pluggable storage backend (`PosixKVCacheStoreBackend`), turning any Kubernetes `ReadWriteMany` POSIX-compliant PVC into a cluster-wide third cache tier behind TPU HBM and Host DRAM.
+
+### Technical design
+
+`TPURaidenOffloadingConnector` separates metadata and capacity decisions from bulk byte movement inside each vLLM instance. One `KVCacheStore` runs per vLLM engine core (one per data-parallel engine with its own controller port, for example 8 DP ranks as used in the benchmarks below) to own the off-device hash-to-slot directory, LRU eviction, pin lifecycle, and tiered storage backends. In the inference stack, `KVCacheStore` complements vLLM's in-HBM prefix-cache manager in a role similar to Mooncake Store or LMCache for off-device KV caching, while relying on TPU Sync's direct DMA. Inside each TPU worker process, a per-rank `KVCacheManager` unwraps PyTorch KV tensors into raw PJRT ([OpenXLA](https://openxla.org/)'s [Portable Just-In-Time Runtime](https://openxla.org/xla/pjrt) device API) device buffers and moves bytes across TPU HBM, Host DRAM, and Google Cloud Managed Lustre:
+
+<Figure
+  src="/img/blogs/tpu-tiered-kv-cache/tpu-sync-storage-architecture.png"
+  alt="Control-plane and block-pipelined worker data-plane offloading architecture inside a single vLLM engine instance where vllm-torchtpu's TPURaidenOffloadingConnector initializes TPU Sync's KVCacheStore and per-rank KVCacheManager across TPU HBM, budgeted Host DRAM, and Google Cloud Managed Lustre"
+  size="wide"
+>
+  <strong>Figure 2:</strong> Control-plane and worker data-plane offloading architecture inside a single vLLM engine instance (<code>N</code> workers, one per TPU TensorCore assigned to that engine—for example, <code>N = 1</code> per engine across 8 DP engines in our <code>DP=8, TP=1</code> benchmarks), where <code>vllm-torchtpu</code>'s <code>TPURaidenOffloadingConnector</code> initializes TPU Sync's <code>KVCacheStore</code> (engine core) and per-rank <code>KVCacheManager</code> (workers). On an HBM and Host DRAM miss, the engine core's <code>KVCacheStore</code> probes Managed Lustre shard files (<strong>①</strong>) and issues a <code>TransferBackendBuffers</code> RPC to workers (<strong>②</strong>), which stream blocks asynchronously via <code>O_DIRECT</code> between Lustre, the budgeted Host DRAM pool, and TPU HBM (<strong>③</strong>).
+</Figure>
+
+Several system optimizations in TPU Sync allow this three-tier pipeline to sustain high-concurrency long-context serving (see the [`tpu-sync` KV-cache documentation](https://github.com/google/tpu-sync/blob/main/tpu_sync/kv_cache/README.md) for implementation details):
+
+- **Direct PJRT DMA with zero HBM staging**: TPU Sync transfers KV blocks directly into and out of live paged HBM slots outside the Python GIL. Eliminating dedicated HBM staging buffers and on-device scatter/gather kernels leaves 100% of free HBM available for active token capacity.
+- **Block-pipelined transfers**: Rather than waiting for an entire batch of KV blocks to finish copying before starting the next hop, each block streams to or from Lustre the moment its PCIe DMA transfer completes. Overlapping PCIe and storage I/O hides network storage latency while keeping in-flight blocks strictly pinned within pre-reserved host memory pool bounds.
+- **Zero-copy host memory budgeting**: A single pre-mapped Host DRAM pool serves simultaneously as the TPU DMA target, the storage I/O buffer, and the local host cache, avoiding CPU-side memory copies. Strict slot budgeting and LRU eviction prevent host out-of-memory spikes under bursty traffic, falling back cleanly to prefill recomputation when saturated.
+- **Metadata caching and fail-fast storage probes**: On lookup, the coordinator serves the longest prefix hit from local Host DRAM first and queries shared storage only for the remaining suffix. An optional coordinator metadata cache absorbs repeat checks on hot prefixes without hitting Lustre metadata servers, while asynchronous chunked existence probes fail fast at the first missing block.
+- **Parallel per-rank shard streaming**: Every TPU worker process writes and recalls its own KV shard independently under a disjoint filesystem path rather than funneling bytes through a central coordinator. Removing cross-rank synchronization and shared-file lock contention scales aggregate Lustre throughput across TPU ranks.
+- **Page-cache-bypassing vectored I/O and atomic publish**: Workers coalesce multi-layer KV slices into single vectored file operations and use direct I/O to bypass the Linux page cache, protecting Host RAM headroom. Shards write to temporary files before an atomic rename so concurrent readers across pods never observe partially written blocks.
+
+### Benchmark results: Qwen3.5-397B-A17B-FP8 on 256k AgentX coding traces
+
+To test realistic agentic pressure rather than synthetic short prompts, we benchmarked [`Qwen/Qwen3.5-397B-A17B-FP8`](https://huggingface.co/Qwen/Qwen3.5-397B-A17B-FP8) (`--max-model-len=262144`, FP8 KV cache) using the real-world [AgentX 256k coding trace dataset](https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126-256k) (`semianalysisai/cc-traces-weka-062126-256k`).
+
+**Cluster & Memory Hierarchy Configuration:**
+
+- **Compute**: 2 Kubernetes replicas on GKE `tpu7x-standard-4t` nodes (`2x2x1` topology, 8 TPU v7 chips / 16 TensorCores total), running interleaved `DP=8, TP=1` with Expert Parallelism (`EP=8`) per pod (`--gpu-memory-utilization=0.90`, `--block-size=768`, `--max-num-seqs=8`; see [host-DRAM config](https://github.com/llm-d/llm-d/blob/b6d85b7520912f47b371080c3fc16a6a6090217a/guides/tiered-prefix-cache/modelserver/tpu/v7/vllm/native/cpu/base/patch-vllm.yaml)).
+- **Routing**: Standalone Envoy + llm-d Router (EPP) approximate prefix- and token-load-aware routing (`approx-prefix-cache-producer` with `blockSizeTokens: 768`, `prefix-cache-scorer` weighted 2:1 over `token-load-scorer`, and `max-score-picker`; see [router config](https://github.com/llm-d/llm-d/blob/b6d85b7520912f47b371080c3fc16a6a6090217a/guides/tiered-prefix-cache/router/single-host/tpu-v7.values.yaml)). *(Benchmarks routed per DP rank across all 16 engines; native single-host multi-port DP support is tracked in [`vllm-torchtpu#3058`](https://github.com/vllm-project/vllm-torchtpu/pull/3058).)*
+- **Tier 1 (TPU HBM)**: \~29 GiB free KV HBM per data-parallel (DP) core, providing **\~229 GiB (\~14.4M tokens)** per pod or **\~458 GiB (\~28.8M tokens)** across both replicas.
+- **Tier 2 (Pinned Host DRAM)**: 40 GiB (\~2.5M tokens) per DP engine, providing **320 GiB (\~20.1M tokens)** per pod (**640 GiB / \~40.2M tokens** across both replicas).
+- **Tier 3 (Shared Storage)**: **Google Cloud Managed Lustre** `ReadWriteMany` PVC configured via the [`fs` overlay](https://github.com/llm-d/llm-d/blob/b6d85b7520912f47b371080c3fc16a6a6090217a/guides/tiered-prefix-cache/modelserver/tpu/v7/vllm/native/fs/base/patch-vllm.yaml) and [Lustre backend manifests](https://github.com/llm-d/llm-d/tree/v1.0.0/guides/tiered-prefix-cache/manifests/backends/lustre) (storing **\~283 GiB at c32 and \~916–957 GiB at c64–c128**, exceeding the 640 GiB cluster Host DRAM budget at higher concurrencies).
+
+We compared three configurations across Concurrency 32, 64, and 128: **Round-Robin (HBM + Host DRAM)** as the baseline, **llm-d prefix-aware routing (HBM + Host DRAM)**, and **llm-d prefix-aware routing + Managed Lustre (HBM + Host DRAM + Managed Lustre)**.
+
+<Figure
+  src="/img/blogs/tpu-tiered-kv-cache/tpu-tiered-kv-benchmark.png"
+  alt="Relative input token throughput, median TTFT (P50), and median inter-token latency (ITL, P50) on Qwen3.5-397B-A17B-FP8 across Concurrency 32, 64, and 128"
+  size="wide"
+>
+  <strong>Figure 3:</strong> Relative input token throughput, median TTFT (P50), and median inter-token latency (ITL, P50) on <code>Qwen3.5-397B-A17B-FP8</code> (256k AgentX coding traces) across Concurrency 32, 64, and 128, normalized per concurrency to the Round-Robin (HBM + Host DRAM) baseline.
+</Figure>
+
+**What the benchmarks tell us:**
+
+1. **llm-d prefix-aware routing delivers the large initial jump over Round-Robin.** Under Round-Robin, multi-turn sessions bounce across pods (**31.6% / 25.2% / 11.1%** total cache hit rate across Concurrency 32 / 64 / 128). Switching to llm-d prefix-cache and token-load scoring lifts total hit rates to **72.8% / 71.6% / 81.8%** on HBM and local Host DRAM, cutting P50 TTFT by 80.2%–83.9% (5.0x–6.2x faster) and P50 ITL by 12.5%–15.6% at Concurrency 32–64 while widening the input throughput advantage from 1.16x at Concurrency 32 to 1.49x (+49%) at Concurrency 128.
+2. **Layering Managed Lustre closes cross-engine misses and Host DRAM capacity cliffs.** With identical 40 GiB/engine Host DRAM and llm-d routing, hits beyond HBM rise from **0.8% / 3.2% / 7.3%** of all prompt tokens (Host DRAM alone) to **18.1% / 17.8% / 21.1%** with Managed Lustre (+17.3 / +14.6 / +13.8 percentage points at c32 / c64 / c128), lifting total cache hit rates from **72.8% / 71.6% / 81.8%** to **91.4% / 88.7% / 86.7%**. The reduced prefill load makes c64 P50 TTFT 1.9x faster than routing alone (-91.4% / 11.6x vs. Round-Robin) and lifts c128 input throughput to 1.66x (+66% vs. Round-Robin, +11% over routing alone). Avoiding redundant long-context prefills also keeps heavy prefill chunks from stalling co-scheduled decode steps—deepening Concurrency 64 P50 ITL savings from -12.5% to -28.5%.
+3. **Concurrency 128 saturates the 2-replica batch cap, narrowing relative TTFT gains to 29%–33%.** With 16 DP engines at `--max-num-seqs=8`, scheduler queueing behind active decode turns dominates TTFT even at \~90% cache hit rates, while caching still delivers 1.49x–1.66x higher input throughput.
+
+## Single- and multi-host CPU RAM offloading with tpu-inference
+
+For JAX-based TPU deployments, [`tpu-inference`](https://github.com/vllm-project/tpu-inference) supports native HBM-to-CPU-RAM KV-cache offloading via `TPUOffloadConnector` across both single-host nodes ([`tpu-inference#2390`](https://github.com/vllm-project/tpu-inference/pull/2390), [`llm-d#1411`](https://github.com/llm-d/llm-d/pull/1411)) and multi-host TPU slices orchestrated with Kubernetes `LeaderWorkerSet` and vLLM's Ray multi-host executor ([`llm-d#2313`](https://github.com/llm-d/llm-d/pull/2313)). Paired with llm-d's HBM and CPU prefix-cache scorers, host DRAM offloading cuts mean TTFT by \~50% and boosts overall throughput by \~9% to 13% across upstream TPU v7 [single-host (`Qwen3-32B`)](https://github.com/llm-d/llm-d/blob/release-0.10/guides/tiered-prefix-cache/benchmark-results/vllm-qwen3-32b-tpuv7.md) and [multi-host (`Qwen3-Coder-480B-A35B`)](https://github.com/llm-d/llm-d/blob/release-0.10/guides/tiered-prefix-cache/benchmark-results/vllm-qwen3-coder-480b-a35b-tpuv7-multi-host.md) benchmarks.
+
+## Try it yourself: open-source manifests
+
+In practice, two-tier offloading (TPU HBM + Host DRAM) is a lightweight, zero-infrastructure starting point when active prefix working sets fit within per-node memory and pod churn is low. Adding a third shared POSIX storage tier such as Google Cloud Managed Lustre pays off when multi-turn sessions outgrow Host DRAM, spill across replicas under bursty concurrency, or need faster cache warm-up after autoscaling and Spot / Dynamic Workload Scheduler (DWS) preemptions without full prefill recomputation. Try out the [llm-d tiered prefix-cache guide](https://llm-d.ai/docs/dev/well-lit-paths/foundations/tiered-prefix-cache) on your cluster, explore comparative results in [llm-d Prism](https://prism.llm-d.ai/?view=prefix-cache-offloading), and share feedback or contributions by opening an issue or pull request in [llm-d](https://github.com/llm-d/llm-d).
+
+All router Helm values, Kustomize overlays, and storage manifests are open source on llm-d `main` ([`llm-d#3229`](https://github.com/llm-d/llm-d/pull/3229)) and ready to deploy on GKE:
+
+- **Unified Tiered Prefix Cache Guide (llm-d `main`)**: [`llm-d.ai/docs/dev/well-lit-paths/foundations/tiered-prefix-cache`](https://llm-d.ai/docs/dev/well-lit-paths/foundations/tiered-prefix-cache)
+- **TPU v7 Tiered Prefix-Cache Router Values (`EPP`)**: [`tiered-prefix-cache/router/single-host/tpu-v7.values.yaml`](https://github.com/llm-d/llm-d/blob/b6d85b7520912f47b371080c3fc16a6a6090217a/guides/tiered-prefix-cache/router/single-host/tpu-v7.values.yaml)
+- [**Qwen3.5-397B Model Guide**](https://llm-d.ai/docs/well-lit-paths/models/qwen3-5-397b) **Router Values (`EPP`)**: interleaved [`qwen3-5-397b.values.yaml`](https://github.com/llm-d/llm-d/blob/v1.0.0/guides/models/qwen3-5-397b/router/qwen3-5-397b.values.yaml) and P/D disaggregated [`qwen3-5-397b-disagg.values.yaml`](https://github.com/llm-d/llm-d/blob/v1.0.0/guides/models/qwen3-5-397b/router/qwen3-5-397b-disagg.values.yaml)
+- **TPU v7 Host DRAM Overlay (`vllm-torchtpu` + TPU Sync, `VARIANT=cpu`)**: [`modelserver/tpu/v7/vllm/native/cpu/gke`](https://github.com/llm-d/llm-d/tree/b6d85b7520912f47b371080c3fc16a6a6090217a/guides/tiered-prefix-cache/modelserver/tpu/v7/vllm/native/cpu/gke)
+- **TPU v7 Multi-Host `LeaderWorkerSet` Overlay (`HOST_TYPE=multi-host`)**: [`modelserver/tpu/v7/vllm/native/cpu/multi-host`](https://github.com/llm-d/llm-d/tree/release-1.0/guides/tiered-prefix-cache/modelserver/tpu/v7/vllm/native/cpu/multi-host)
+- **TPU v7 Managed Lustre Filesystem Overlay (`VARIANT=fs`)**: [`modelserver/tpu/v7/vllm/native/fs/gke`](https://github.com/llm-d/llm-d/tree/b6d85b7520912f47b371080c3fc16a6a6090217a/guides/tiered-prefix-cache/modelserver/tpu/v7/vllm/native/fs/gke)
+- **Google Cloud Managed Lustre CSI Setup**: [`manifests/backends/lustre`](https://github.com/llm-d/llm-d/tree/v1.0.0/guides/tiered-prefix-cache/manifests/backends/lustre)
+- **GKE TPU Infrastructure Prerequisites**: [`llm-d.ai/docs/infrastructure/providers/gke/tpu`](https://llm-d.ai/docs/infrastructure/providers/gke/tpu)
+- **`tpu-inference` (JAX) Standalone Offload Manifests & Benchmarks**: [`tpu-inference/examples/offload/gke/benchmarks`](https://github.com/vllm-project/tpu-inference/tree/main/examples/offload/gke/benchmarks) and [`llm-d release-0.10` overlays](https://github.com/llm-d/llm-d/tree/release-0.10/guides/tiered-prefix-cache/modelserver/tpu/v7/vllm/native/cpu)
