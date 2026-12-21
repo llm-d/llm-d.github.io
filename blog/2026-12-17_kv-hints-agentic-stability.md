@@ -150,6 +150,10 @@ So hints have a load limit. Below it, they can stand in for session admission. A
 
 ThunderAgent has a cost. It keeps the engines healthy by making some sessions wait. At 360 developers, the slowest 1% of its turns waited more than 9 minutes on one seed and more than 24 on the other. With both hints, that fell to a little over 3 minutes and to about 14 minutes.
 
+![Median, 90th and 99th percentile time to first token at 360 developers, for LRU, CPU and GPU hints, ThunderAgent, and ThunderAgent with both hints](../static/img/blogs/kv-hints-agentic-stability/ttft-tail.png)
+
+*Time to first token at 360 developers, on a log scale. Minutes 30 to 90. Each row is one run. A turn still waiting when the run ended counts at the wait it had reached.*
+
 ## What did not help much
 
 **GPU hints alone.** They gained 4% at 300 developers on the first seed, which is within noise. They were more useful next to CPU hints. On the second seed at 300, CPU and GPU hints reached 0.719 turns per second per engine, against 0.423 for CPU hints alone. We did not run GPU hints alone on that seed.
