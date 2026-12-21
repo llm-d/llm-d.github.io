@@ -10,21 +10,22 @@ tags: [blog, kv-cache, scheduling, agentic-inference]
 
 # Session Admission and KV Hints for a Stable Agentic Fleet in llm-d
 
-> **DRAFT.** Items marked **[PENDING]** wait for input from the authors.
+This post shares our hypotheses, our experiment design and our early results on keeping an agentic fleet stable under load. The work is a proof of concept. It is not merged in llm-d. If you want to help design and build it, join us in [SIG Agentic Inference](https://github.com/llm-d/llm-d/blob/main/SIGS.md#sig-agentic-inference) and [SIG Router](https://github.com/llm-d/llm-d/blob/main/SIGS.md#sig-router-formerly-inference-scheduler).
 
 Agents pause and come back with long contexts. If the engine has evicted a session's KV cache by then, it must compute that context again. On a busy fleet this feeds on itself. Recompute slows the engines, queues grow, and throughput collapses.
 
-The router can help, because it sees sessions and the engine does not. We let the llm-d router do two things:
+Our hypothesis is that the router can help, because it sees sessions and the engine does not. We let the llm-d router do two things:
 
 - **Limit how many sessions run at once.**
 - **Tell the engines which KV to keep.**
 
-We tested this on six engines by replaying recorded coding-agent sessions.
+We tested this on six engines by replaying recorded coding-agent sessions. These are the early results.
 
 - **Plain LRU eviction has a cliff.** On the first seed, throughput held up to 270 active developers. At 360 it had fallen by more than 60%.
-- **Limiting sessions removes most of the cliff.** At 360 developers, the router's ThunderAgent plugin delivered 2.4 to 3.0 times the throughput of LRU.
-- **Hints add to it.** ThunderAgent with CPU and GPU hints beat ThunderAgent alone in all three runs where we tested both. The gain was 8% to 19%.
-- **CPU hints alone help too, but less.** They beat LRU in all eight paired runs. The gain was 1% to 8% while LRU still held, and 58% to 98% once it had collapsed.
+- **Limiting sessions removed most of the cliff.** At 360 developers, the router's ThunderAgent plugin delivered 2.4 to 3.0 times the throughput of LRU.
+- **Hints added to it.** ThunderAgent with CPU and GPU hints beat ThunderAgent alone in all four runs where we tested both. The gain was 8% to 19%.
+- **Hints without ThunderAgent were enough at 300 developers, but not at 360.** At 300, CPU and GPU hints matched ThunderAgent on one seed and beat it by 18% on the other. At 360 they fell to about 0.3 turns per second per engine, while ThunderAgent held 0.5 or more.
+- **CPU hints alone helped too, but less.** They beat LRU in all eight paired runs. The gain was 1% to 8% while LRU still held, and 58% to 98% once it had collapsed.
 - **We do not claim a higher peak.** The best run reached 0.73 turns per second per engine. We did not run LRU at every load on the same sessions.
 
 You can also write your own policy. The last section shows how.
@@ -74,11 +75,11 @@ None of this is specific to coding. Any agent with long contexts, pauses, and mo
 - **A seed** picks which recorded sessions run and when they start. We ran two seeds.
 - **Seeds are not equal.** Two seeds at the same load differed by as much as 29% in the work they offer. We compare arms only on the same seed and load.
 - **We dropped the longest sessions.** A session was left out if any of its prompts was longer than 253,952 tokens, so that every prompt fits the model's context.
-- **Sessions repeat.** The recording has 52 developers. To reach higher loads, we sample their work periods with repeats.
+- **We reuse recorded work.** The recording has 52 developers, and our tests need up to 360 active at once. So we pick stretches of recorded work at random, and the same stretch can run more than once. Each copy gets its own session and its own text, so copies share no cache.
 
 ## Results
 
-![Throughput against load for LRU, CPU hints, ThunderAgent, and ThunderAgent with both hints](../static/img/blogs/kv-hints-agentic-stability/throughput-vs-load.png)
+![Throughput against load for LRU, CPU hints, CPU and GPU hints, ThunderAgent, and ThunderAgent with both hints](../static/img/blogs/kv-hints-agentic-stability/throughput-vs-load.png)
 
 *Session turns completed per second, per engine. Minutes 30 to 90. Higher is better. Each point is one run. Compare arms inside a panel, not across panels.*
 
@@ -94,7 +95,7 @@ At 240 and 270 developers, the fleet keeps up with or without hints. Throughput 
 | GPU hints | 0.489 | +4% | not run | |
 | CPU hints | 0.508 | +8% | 0.423 | 1.6x |
 | ThunderAgent | 0.537 | +15% | 0.611 | 2.3x |
-| CPU and GPU hints | 0.541 | +16% | not run | |
+| CPU and GPU hints | 0.541 | +16% | 0.719 | 2.7x |
 | ThunderAgent + CPU hints | 0.567 | +21% | not run | |
 | **ThunderAgent + CPU and GPU hints** | **0.578** | **+23%** | **0.730** | **2.7x** |
 
@@ -102,12 +103,15 @@ The two seeds tell the same story at different strengths. On the first seed, LRU
 
 The order of the arms is the same on both seeds. ThunderAgent with both hints was 8% above ThunderAgent alone on the first seed and 19% above it on the second.
 
+CPU and GPU hints without ThunderAgent did as well as ThunderAgent at this load. They matched it on the first seed. On the second seed they were 18% above it and within 2% of ThunderAgent with both hints.
+
 Time to first token (TTFT) shows the same split.
 
 | Arm | First seed, TTFT p50 / p90 | Second seed, TTFT p50 / p90 |
 |---|---|---|
 | LRU, no hints | 1.15 s / 29 s | 44 s / 237 s |
 | CPU hints | 0.79 s / 19 s | 24 s / 62 s |
+| CPU and GPU hints | 0.56 s / 5.3 s | 0.36 s / 2.6 s |
 | ThunderAgent | 0.50 s / 5.6 s | 0.72 s / 9.4 s |
 | ThunderAgent + CPU and GPU hints | 0.47 s / 3.1 s | 0.39 s / 2.9 s |
 
@@ -115,18 +119,19 @@ Time to first token (TTFT) shows the same split.
 
 The chart below follows one load through a full run. It shows where the engines got their prompt tokens. This is 300 developers on the second seed, with one run per arm.
 
-![Share of prompt tokens read from cache over time, for LRU, CPU hints, ThunderAgent, and ThunderAgent with both hints](../static/img/blogs/kv-hints-agentic-stability/cache-over-time.png)
+![Share of prompt tokens read from cache over time, for LRU, CPU hints, CPU and GPU hints, ThunderAgent, and ThunderAgent with both hints](../static/img/blogs/kv-hints-agentic-stability/cache-over-time.png)
 
 *Share of prompt tokens read from cache, in a 5-minute rolling window, across the six engines. The rest were computed.*
 
-All four arms look alike for the first 35 minutes. Between 75% and 85% of prompt tokens come from cache, almost all of it in GPU memory. Then they split.
+All five arms look alike for the first 35 minutes. Between 75% and 85% of prompt tokens come from cache, almost all of it in GPU memory. Then they split.
 
 - **LRU.** At about minute 40, running requests fill 95% of GPU memory. Idle sessions no longer keep their KV there. A few minutes later, under 1% of prompt tokens come from GPU memory. The CPU copy takes over for a while, and then it is evicted too. From minute 65, the engines compute every prompt token.
 - **CPU hints.** GPU memory fills the same way, a few minutes later. The CPU copy holds. About half of all prompt tokens still come from it at the end of the run.
+- **CPU and GPU hints.** GPU memory does not fill at this load. Running requests use about 70% of it. Between 80% and 86% of prompt tokens come from cache until minute 85. In the last five minutes the share from GPU memory drops to 53%.
 - **ThunderAgent.** GPU memory never fills, because fewer sessions run at once. Running requests use about 80% of it. Between 68% and 79% of prompt tokens come from cache after the warm-up.
 - **ThunderAgent with both hints.** Running requests use about 65% of GPU memory. Between 80% and 86% of prompt tokens come from cache.
 
-So the two levers protect different copies. Leases keep the CPU copy when GPU memory is lost. ThunderAgent keeps GPU memory from being lost.
+So the levers protect different copies. Leases keep the CPU copy when GPU memory is lost. ThunderAgent keeps GPU memory from being lost. At this load, GPU hints did that too.
 
 ### At 360 developers, LRU has collapsed
 
@@ -134,17 +139,22 @@ So the two levers protect different copies. Leases keep the CPU copy when GPU me
 |---|---|---|
 | LRU, no hints | 0.211 / 0.179 | 0.195 |
 | CPU hints | 0.335 / 0.298 | 0.317 |
+| CPU and GPU hints | 0.322 / 0.294 | 0.308 |
 | ThunderAgent | 0.497 / 0.543 | 0.520 |
 | ThunderAgent + CPU hints | 0.543 / 0.493 | 0.518 |
-| ThunderAgent + CPU and GPU hints | 0.560 / not run | |
+| ThunderAgent + CPU and GPU hints | 0.560 / 0.587 | 0.574 |
 
-CPU hints alone soften the collapse. They do not prevent it. ThunderAgent does most of the work here. Adding CPU hints to it gained 9% on one seed and lost 9% on the other. Adding both hints gained 13% on the one seed where we ran it.
+Hints alone soften the collapse. They do not prevent it. With CPU and GPU hints and no ThunderAgent, throughput was the same as with CPU hints alone. The median TTFT was 46 s on one seed and 181 s on the other. By minute 20 of the second-seed run, almost no prompt tokens came from GPU memory.
 
-ThunderAgent has a cost. It keeps the engines healthy by making some sessions wait. At 360 developers, the slowest 1% of its turns waited more than 9 minutes on one seed and more than 24 on the other. With both hints on the first seed, that fell to a little over 3 minutes.
+ThunderAgent does most of the work here. Adding CPU hints to it gained 9% on one seed and lost 9% on the other. Adding both hints gained 13% and 8%.
+
+So hints have a load limit. Below it, they can stand in for session admission. Above it, the engines need fewer sessions running at once, and only the router can do that.
+
+ThunderAgent has a cost. It keeps the engines healthy by making some sessions wait. At 360 developers, the slowest 1% of its turns waited more than 9 minutes on one seed and more than 24 on the other. With both hints, that fell to a little over 3 minutes and to about 14 minutes.
 
 ## What did not help much
 
-**GPU hints alone.** They gained 4% at 300 developers, which is within noise. They looked more useful next to CPU hints.
+**GPU hints alone.** They gained 4% at 300 developers on the first seed, which is within noise. They were more useful next to CPU hints. On the second seed at 300, CPU and GPU hints reached 0.719 turns per second per engine, against 0.423 for CPU hints alone. We did not run GPU hints alone on that seed.
 
 **Dropping leases early.** With a fixed lease, 58% of the lease time went to sessions that did not come back before it ran out. So we tried ending leases sooner.
 
@@ -199,14 +209,15 @@ The prototype plugin is on [this branch](https://github.com/kaushikmitr/llm-d-in
 - **Two seeds, and not every arm on both.** Every point is one run. We did not run LRU at 270 developers on the second seed, so we cannot say where its peak is there.
 - **The load label is rough.** Seeds at the same label differ in offered work, so only same-seed comparisons are fair.
 - **No plain flow control arm.** We did not test the router's flow control without ThunderAgent.
+- **One background mix.** We chose the share and size of the background requests, and we did not vary them. A different mix could raise or lower the gain from hints.
 - **Not all of it is released.** The engines carried two open vLLM changes: [#68333](https://github.com/vllm-project/vllm/pull/68333), which accepts hints over HTTP, and [#38514](https://github.com/vllm-project/vllm/pull/38514), which adds GPU priorities. The second was installed for the runs with GPU hints and for the later second-seed runs at 300 developers. The placement plugins are a prototype.
-- **A few requests failed.** The runs with GPU hints at 300 and 360 developers had 3 to 7 failures each, out of more than 21,000 requests. Most were dropped connections.
+- **A few requests failed.** The runs with GPU hints at 300 and 360 developers had at most 7 failures each, out of more than 17,000 requests. Most were dropped connections.
 
 ## What is next
 
 We want to load a session's KV back into GPU memory before its next turn arrives. A first test on one idle engine suggests that this gain is small next to keeping the KV at all. With a 105,000-token context, the first token of the next turn took 0.13 s when the KV was still in GPU memory. It took 0.27 s when the KV was loaded from CPU memory on arrival, and 3.85 s when it was computed again. A one-token warm-up request sent ahead of the turn brought it back to 0.13 s. Under load the gap may be larger.
 
-We also want to test other kinds of agents. Multi-agent workloads are one case. There, an agent's KV sits idle while other agents run. [CacheScout](https://arxiv.org/abs/2608.14624) learns when each agent will return and ranks KV by that, inside the engine. We have not tested a learned policy like that on GPUs. If you run agents on llm-d, try a policy on your own traffic and tell us what you find on the [framework proposal](https://github.com/llm-d/llm-d-router/pull/5206).
+We also want to test other kinds of agents. Multi-agent workloads are one case. There, an agent's KV sits idle while other agents run. [CacheScout](https://arxiv.org/abs/2608.14624) learns when each agent will return and ranks KV by that, inside the engine. We have not tested a learned policy like that on GPUs. These are early results from one model and one workload. The design is still open. Join [SIG Agentic Inference](https://github.com/llm-d/llm-d/blob/main/SIGS.md#sig-agentic-inference) or [SIG Router](https://github.com/llm-d/llm-d/blob/main/SIGS.md#sig-router-formerly-inference-scheduler) to help shape it. You can also try a policy on your own traffic and comment on the [framework proposal](https://github.com/llm-d/llm-d-router/pull/5206).
 
 ## Acknowledgements
 
