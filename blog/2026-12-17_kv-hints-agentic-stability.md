@@ -24,6 +24,7 @@ We tested this on six engines by replaying recorded coding-agent sessions. These
 - **Plain LRU eviction has a cliff.** On the first seed, throughput held up to 270 active developers. At 360 it had fallen by more than 60%.
 - **Limiting sessions removed most of the cliff.** At 360 developers, the router's ThunderAgent plugin delivered 2.4 to 3.0 times the throughput of LRU.
 - **Hints added to it.** ThunderAgent with CPU and GPU hints beat ThunderAgent alone in all four runs where we tested both. The gain was 8% to 19%.
+- **ThunderAgent trades tail latency for stability.** It kept the median time to first token near 1 s at 360 developers. But the slowest 1% of turns waited 9 to 24 minutes. Hints cut that to 3 to 14 minutes.
 
 You can also write your own policy. The last section shows how.
 
