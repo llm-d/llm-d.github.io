@@ -38,7 +38,7 @@ Production clusters routinely run in the **bistable window** where offered load 
 3. **Cache collapse and lock-in:** Unbounded cold prefills evict warm KV blocks across both surviving and replacement pods. Effective cluster throughput drops below `Q_load`, keeping queues pinned above 2,000 requests and preventing recovery even after all 8 pods are healthy again.
 
 <figure class="glm-figure glm-figure--wide">
-  <img src="/img/blogs/keeping-prefix-cache-routing-resilient-under-pod-disruptions/cascading-load-override.svg" alt="Cascading load-override feedback loop: a pod disruption with Flow Control OFF creates deep vLLM waiting queues whose estimated TTFT exceeds the penalty threshold, triggering runaway load_override spillover onto busy and newly restarted empty pods, which causes a cold prefill flood and fleet-wide KV-cache eviction that drops effective cluster throughput below Q_load and locks queues deep." style="border: 1px solid var(--ifm-color-emphasis-200); border-radius: 6px;" />
+  <img src="/img/blogs/keeping-prefix-cache-routing-resilient-under-pod-disruptions/cascading-load-override.svg" alt="Cascading load-override feedback loop: a pod disruption creates deep vLLM waiting queues whose estimated TTFT exceeds the penalty threshold, triggering runaway load_override spillover onto busy and newly restarted empty pods, which causes a cold prefill flood and fleet-wide KV-cache eviction that drops effective cluster throughput below Q_load and locks queues deep." style="border: 1px solid var(--ifm-color-emphasis-200); border-radius: 6px;" />
   <figcaption>Why a transient pod disruption traps an unprotected cluster in a self-sustaining cascade.</figcaption>
 </figure>
 
