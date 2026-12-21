@@ -77,9 +77,9 @@ None of this is specific to coding. Any agent with long contexts, pauses, and mo
 
 ## Results
 
-![Throughput against load for LRU, CPU hints, CPU and GPU hints, ThunderAgent, and ThunderAgent with both hints](../static/img/blogs/kv-hints-agentic-stability/throughput-vs-load.png)
+![Throughput, median time to first token and 99th percentile time to first token against load, for LRU, CPU and GPU hints, ThunderAgent, and ThunderAgent with both hints](../static/img/blogs/kv-hints-agentic-stability/load-summary.png)
 
-*Session turns completed per second, per engine. Minutes 30 to 90. Higher is better. Each point is one run. Compare arms inside a panel, not across panels.*
+*Left: session turns completed per second, per engine. Higher is better. Middle and right: time to first token on a log scale. Lower is better. Minutes 30 to 90. Each point is the average of two runs with different seeds. A turn still waiting when the run ended counts at the wait it had reached.*
 
 ### Below the cliff, hints save work but do not add throughput
 
@@ -149,10 +149,6 @@ ThunderAgent does most of the work here. Adding CPU hints to it gained 9% on one
 So hints have a load limit. Below it, they can stand in for session admission. Above it, the engines need fewer sessions running at once, and only the router can do that.
 
 ThunderAgent has a cost. It keeps the engines healthy by making some sessions wait. At 360 developers, the slowest 1% of its turns waited more than 9 minutes on one seed and more than 24 on the other. With both hints, that fell to a little over 3 minutes and to about 14 minutes.
-
-![Median, 90th and 99th percentile time to first token at 360 developers, for LRU, CPU and GPU hints, ThunderAgent, and ThunderAgent with both hints](../static/img/blogs/kv-hints-agentic-stability/ttft-tail.png)
-
-*Time to first token at 360 developers, on a log scale. Minutes 30 to 90. Each row is one run. A turn still waiting when the run ended counts at the wait it had reached.*
 
 ## What did not help much
 
