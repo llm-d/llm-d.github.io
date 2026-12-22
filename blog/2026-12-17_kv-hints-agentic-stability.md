@@ -223,6 +223,21 @@ plugins:
   parameters: {policies: [session-retention-policy], tier: all} # cpu, gpu or all
 ```
 
+That config sends hints only. Our best runs also used ThunderAgent. It is a separate plugin that plugs into the router's flow control:
+
+```yaml
+featureGates: [flowControl]
+plugins:
+- type: thunder-agent
+  parameters: {fallbackCapacityTokens: 3272704, idleGracePeriod: 10s, forceAdmitTimeout: 30m}
+# ... plus the three plugins above
+flowControl:
+  saturationDetector: {pluginRef: thunder-agent} # decides when the fleet is full
+  defaultPriorityBand: {fairnessPolicyRef: thunder-agent} # picks which session goes next
+```
+
+`fallbackCapacityTokens` is the GPU cache size of one engine in tokens. The router uses it when the engine does not report its size.
+
 The policy acts only on requests that carry a session header. The `agent-identity` plugin reads the headers that Claude Code, Codex and OpenCode send, such as `session-id`.
 
 A policy can also react when an agent reports that a session has paused or ended. This needs the agent harness to send that signal to the router. Most harnesses do not send it today, and the router has no other way to know that a session has ended. In our tests the replay client sent it. Some ideas we have not tried:
