@@ -2,7 +2,7 @@
 title: "Keeping Prefix-Cache Routing Resilient Under Pod Disruptions in llm-d"
 description: "How llm-d keeps prefix-cache-aware routing resilient under partial pod disruptions using queue-aware TTFT estimation, a cold-target KV guard, EPP Flow Control, and prefix-cache-aware admission—evaluated on 16× NVIDIA H200."
 slug: keeping-prefix-cache-routing-resilient-under-pod-disruptions
-date: 2026-12-14T09:00
+date: 2026-12-22T09:00
 
 authors:
   - chenghsiangchiu
