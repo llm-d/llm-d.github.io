@@ -5,6 +5,8 @@ slug: kv-hints-agentic-stability
 date: 2026-12-17T09:00
 authors:
   - kaushikmitra
+  - hyunkyunmoon
+  - animeshtrivedi
 tags: [blog, kv-cache, scheduling, agentic-inference]
 ---
 
