@@ -67,6 +67,10 @@ Routing guards reduce peer-to-peer churn across saturated pods, but a routing fi
 
 Flow Control alone breaks the cascade, but cold misses targeting disrupted pods can still queue up and trickle onto surviving pods—evicting warm blocks and stretching tail latency. Running as a request-handling plugin after Flow Control dispatches a request and before scheduling, `prefix-cache-aware-admitter` always admits normal and high-priority traffic, and passes all requests when headroom is healthy. Once normalized fleet saturation crosses a threshold, it lets warm lower-priority requests pass while immediately shedding cold lower-priority misses, protecting warm KV caches and keeping tail latency sub-second.
 
+:::note[Orthogonal approach: P2P KV caching]
+The four mitigations above operate in the router/EPP layer. An orthogonal, complementary defense at the KV-cache layer is **peer-to-peer (P2P) KV caching**—for example, using vLLM's `OffloadingConnector` or `MooncakeStore`—which lets surviving and replacement pods fetch cached blocks instead of recomputing full cold prefills from scratch, narrowing the gap between `Q_cold` and `Q_warm` during disruptions. See llm-d's [P2P prefix-cache sharing guide](https://llm-d.ai/docs/well-lit-paths/foundations/enable-p2p-prefix-cache-sharing) for setup details.
+:::
+
 ## Experimental Setup
 
 We evaluated these mitigations on **16× NVIDIA H200 (141 GB)** GPUs on GKE—8 replicas of `Qwen/Qwen3-32B` at TP=2 (`vllm/vllm-openai:v0.31.0`, `--max-num-batched-tokens=8192`, `--block-size=64`, ZMQ KV events enabled)—fronted by a single EPP pod running `precise-prefix-cache-producer`, `inflight-load-producer`, `prefix-cache-affinity-filter`, `token-load-scorer`, and `max-score-picker`. All runs saw zero missing_signal filter outcomes.
