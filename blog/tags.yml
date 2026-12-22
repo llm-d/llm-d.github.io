@@ -202,6 +202,10 @@ rl:
   permalink: /rl
   description: Reinforcement learning and post-training on llm-d
 
+multi-cluster:
+  label: Multi-Cluster
+  permalink: /multi-cluster
+  description: Routing and serving across multiple llm-d clusters
 multi-tenancy:
   label: Multi-Tenancy
   permalink: /multi-tenancy
