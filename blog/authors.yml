@@ -1001,3 +1001,19 @@ pavanipenumalla:
   socials:
     github: https://github.com/pavanipenumalla
     linkedin: pavani-penumalla-6625b025b
+
+nicolexin:
+  name: Nicole Xin
+  title: Software Engineer, Google
+  url: https://github.com/nicolexin
+  image_url: https://avatars.githubusercontent.com/u/6392610?v=4
+  socials:
+    github: https://github.com/nicolexin
+
+fisayof:
+  name: Fisayo Feyisetan
+  title: Product Manager, Google
+  url: https://github.com/fisayof-ai
+  image_url: https://avatars.githubusercontent.com/u/247222774?v=4
+  socials:
+    github: https://github.com/fisayof-ai

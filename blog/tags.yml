@@ -231,3 +231,8 @@ tpu:
   label: TPU
   permalink: /tpu
   description: Google Cloud TPU inference serving and optimization
+
+semantic-routing:
+  label: Semantic Routing
+  permalink: /semantic-routing
+  description: Semantic and model-tier routing for LLM inference
