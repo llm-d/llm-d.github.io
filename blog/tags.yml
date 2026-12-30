@@ -226,3 +226,8 @@ mori:
   label: MoRI
   permalink: /mori
   description: MoRI (Modular RDMA Interface) for KV transfer and expert parallelism
+
+tpu:
+  label: TPU
+  permalink: /tpu
+  description: Google Cloud TPU inference serving and optimization

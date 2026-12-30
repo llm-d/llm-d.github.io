@@ -1,0 +1,528 @@
+---
+title: "The Coordinator: Composable, Per-Phase Orchestration for Disaggregated Inference"
+description: "How the llm-d Coordinator moves orchestration off the decode pod, lets developers add steps in Go and operators assemble them in YAML, and schedules each phase when it runs."
+slug: coordinator-disaggregation-without-a-sidecar
+date: 2026-12-20T09:00
+
+authors:
+  - alexey
+  - revitale
+  - xiyue
+  - etailevran
+  - niliguy
+  - maroonayoub-redhat
+  - vitabortnikov
+
+tags: [blog, disaggregation, scheduling, multimodal, inference, vllm]
+---
+
+# The Coordinator: Composable, Per-Phase Orchestration for Disaggregated Inference
+
+## From a routing sidecar to a configurable pipeline
+
+The llm-d Coordinator moves orchestration out of the routing sidecar on each
+decode pod and into a standalone, stateless service. The Endpoint Picker
+(EPP) still chooses the pods. The Coordinator decides which workers to
+ask for, in what order, and when it has enough information to ask.
+
+For an llm-d developer, adding a processing stage means implementing a
+small Go interface and registering a factory. Operators assemble those
+steps in YAML. The same Coordinator binary can run a text-only pipeline
+with separate prefill and decode workers, add a pool of image encoders, or
+try decode first and finish the request there if the worker can serve it.
+
+With separate scheduling calls, the EPP can choose a decode pod *after*
+prefill finishes. In our Qwen3-VL-235B tests with two
+prefill and two decode pods, that raised throughput by 4-10% over the
+sidecar across three bursts of mixed-size multimodal requests. With one
+prefill and three decode pods, prefill was the bottleneck and the extra
+scheduling call added 4-8% to time to first token (TTFT).
+
+<!-- truncate -->
+
+## Why disaggregation needed a sidecar
+
+Start with a text prompt. A prefill worker processes the prompt and builds
+the key-value (KV) cache. A decode worker uses that cache to generate the
+answer. Now add two images to the prompt and give image encoding its own
+pool of GPUs. Someone has to send the images to the encoders, wait for
+both results, pass them to prefill, and tell decode where to get the KV
+cache. Where should that logic live?
+
+The Gateway API Inference Extension's
+[endpoint-picker protocol](https://github.com/kubernetes-sigs/gateway-api-inference-extension/tree/main/docs/proposals/004-endpoint-picker-protocol),
+carried over Envoy's `ext_proc` filter, gives the EPP one scheduling cycle
+per proxied request. The Gateway calls the EPP and the EPP returns a
+decision. Within that cycle, the EPP can't send a request to a prefill
+worker, wait for the response, and then pick a decode pod.
+
+llm-d-router's routing sidecar solves this by splitting the work. The EPP
+picks every pod the request needs in one cycle. Its `disagg-profile-handler`
+runs the configured scheduling profiles, with deciders determining whether
+to use separate encode and prefill workers. The EPP writes the choices
+onto request headers (`x-llm-d-prefiller-host-port` and
+`x-llm-d-encoder-hosts-ports`), and the Gateway forwards the request to
+the chosen decode pod.
+
+A sidecar running alongside that pod reads the headers and drives the rest
+itself. It dispatches the two encode requests in parallel, sends prefill a
+`max_tokens=1` request, collects the returned KV transfer parameters, runs
+decode locally against the transferred KV cache, and streams the response
+back to the client. Only the decode pods need a routing sidecar.
+
+### What changes when we add a phase?
+
+Consider what it took to add encode to a prefill/decode deployment.
+The EPP needed to decide when to encode, run the encode profile once per
+media item, and write a list of endpoints into a header. The sidecar needed
+to understand that list, match each endpoint to the right item, and collect
+the results before calling prefill.
+
+That header is a contract with two ends. On the EPP side, the profile
+handler, deciders and header writer have to agree on the work to request.
+On the sidecar side, the central `Server` already dispatches across three
+KV connector protocols (`nixlv2`, `sglang` and `shared-storage`) and handles
+data-parallel routing. A developer extending the flow has to follow the
+request through both sides of that contract.
+
+There's a second consequence of making all the choices up front. While
+the two images are being encoded and the prompt is in prefill, one decode
+pod may finish several short answers while another is still generating a
+long one. The request already has a destination. We'll see what that costs
+when hundreds of prompts arrive together.
+
+## What the Coordinator does differently
+
+The Coordinator becomes a client of the Inference Gateway. The Gateway
+routes the original request to the Coordinator, which sends each worker
+request back through the Gateway as it reaches that step. Each of those
+requests gets its own `ext_proc` scheduling cycle. The EPP can keep using
+the same protocol, filters and scorers.
+
+![Sidecar versus Coordinator: one EPP cycle plus headers, against one EPP call per phase](/img/blogs/coordinator/coordinator-vs-sidecar.svg)
+
+The diagram shows one image. For our two distinct images, the Coordinator
+makes two concurrent calls with `x-llm-d-epp-profile: encode`. Once both
+return, it calls the `prefill` profile. Only when prefill returns the KV
+transfer parameters does it call the `decode` profile. The Coordinator
+knows which phase comes next without having to know any pod addresses.
+
+| Design goal | How the Coordinator implements it |
+|---|---|
+| Composable steps | A registry maps each step name in the YAML pipeline to a Go factory that builds a `Step`. |
+| Deferred, per-phase selection | The EPP selects a worker when the Coordinator dispatches that worker's request. |
+| Stateless replicas | A `RequestContext` holds the state of one request for its lifetime. Any replica can take the next request. |
+| Token IDs between steps | Steps can pass the exact token sequence through `RequestContext` without converting it back to text. |
+| Tokenize once | The `render` step produces token IDs that compatible routers and model workers can reuse. |
+| No routing sidecar | Operators can scale and upgrade the Coordinator independently of the model pods. |
+
+### Per-phase scheduling and request state
+
+**Only the steps that need a model pod consult the EPP.** With a single
+EPP, the `header-profile-handler` uses `x-llm-d-epp-profile` to select a
+scheduling profile. A role filter (`encode-filter`, `prefill-filter` or
+`decode-filter`) narrows the candidates to the right workers. The optional
+`conditional-decode` step calls the decode profile too. Steps such as
+`async-broker`, `replace-media-urls` and `render` can call other services
+without going through an EPP cycle.
+
+The Gateway can also route each phase to
+[its own EPP](https://github.com/llm-d/llm-d/tree/main/guides/coord-disaggregation#1-deploy-the-llm-d-router).
+We use that arrangement for GLM-5.3 in the [CurveBender pilot](https://llm-d.ai/blog/running-llm-d-in-production).
+The prefill router looks for a worker that already holds the prompt's
+cached prefix. When prefill finishes, the decode router picks a worker
+based on the load at that point. Both architectures support different
+scoring policies for the two phases. What changes here is when each
+policy runs.
+
+**All the state the steps share lives on a per-request `RequestContext`.**
+It holds the token IDs from `render`, the `ECTransferParams` handed from
+encode to prefill, and the `KVTransferParams` handed from prefill to
+decode. The cache itself moves between workers through the connector.
+
+The Coordinator runs as a Kubernetes Deployment behind a Service, with no
+leader election, sharding or sticky routing. An in-flight request still
+depends on the replica serving it. During a rollout, keep that replica
+and its Gateway routes available until the request finishes. A prompt
+still in prefill needs another trip through the Gateway for decode.
+
+## Writing a new step
+
+For the developer adding image encoding, the first question is where to
+put the code that dispatches those two images. In the Coordinator it lives
+in one step, alongside the other steps in `pkg/coordinator/steps`. Each
+implements two methods.
+
+```go
+type Step interface {
+    Name() string
+    Execute(ctx context.Context, reqCtx *RequestContext) error
+}
+```
+
+The [encode step](https://github.com/llm-d/llm-d-router/blob/main/pkg/coordinator/steps/encode.go)
+registers its factory in the `steps` package.
+
+```go
+const EncodeStepName = "encode"
+
+func init() {
+    pipeline.Register(EncodeStepName, NewEncodeStep)
+}
+```
+
+At startup, the pipeline builder passes the Gateway client and the step's
+`params` to `NewEncodeStep`. At request time, `Execute` reads the media
+entries from `RequestContext`, groups duplicate entries, dispatches the
+encode calls and collects their transfer parameters. The executor doesn't
+need to understand image encoding, the fan-out or the connector protocol.
+
+For a new stage, implement `Step`, register its factory and build it into
+the Coordinator. Once that code ships, operators can use the step by name.
+Here's the pipeline from the
+[disaggregation guide's ConfigMap](https://github.com/llm-d/llm-d/blob/main/guides/coord-disaggregation/coordinator/base/configmap.yaml).
+
+```yaml
+pipeline:
+  kv_connector: kv-nixl
+  ec_connector: ec-nixl
+  steps:
+    - type: replace-media-urls
+      params:
+        download_timeout: 10s
+        max_concurrent_downloads: 10
+    - type: render
+      params:
+        address: "http://coord-disaggregation-render.${NAMESPACE}.svc:8000"
+        timeout: 30s
+    - type: conditional-decode
+    - type: encode
+      params:
+        max_parallel: 8
+    - type: prefill
+    - type: decode
+```
+
+This is the full encode, prefill and decode (E/P/D) pipeline. The two
+images can run in parallel. This configuration allows up to eight
+concurrent encode calls per request. To change the limit, edit `max_parallel`. To
+change which phases run, edit the step list.
+
+In an E/PD deployment, the encoders run separately and a single worker
+handles both prefill and decode.
+For a text-only P/D deployment, the
+[guide](https://github.com/llm-d/llm-d/tree/main/guides/coord-disaggregation#installation-instructions)
+drops `replace-media-urls`, `render` and `encode`. Each deployment needs
+the corresponding worker pools and routing profiles, but all can use the
+same Coordinator image.
+
+## Two optimizations
+
+Two entries in that YAML are worth a closer look. Why does a step named
+`conditional-decode` appear *before* encode and prefill? And once `render`
+has tokenized the prompt, do the workers have to tokenize it again?
+
+### Conditional decode
+
+Suppose the next turn adds a short text question to a cached conversation.
+A decode pod may still hold almost the entire conversation in its KV
+cache. For a handful of new tokens, processing them locally can be faster
+than sending the prompt to a prefill worker and transferring the new KV
+cache blocks back. The Coordinator has the prompt, but only the EPP
+knows how much of it is cached on each pod.
+
+`conditional-decode` is an optional step that puts the question to the EPP
+directly. It sends the user's request to the decode profile carrying the
+HTTP header `Prefer: if-available`, using the `Prefer` mechanism from
+[RFC 7240](https://www.rfc-editor.org/rfc/rfc7240). The request itself
+is the probe. If a worker can serve it, there's no second call to make.
+
+With the [`prefix-based-pd-decider`](https://github.com/llm-d/llm-d-router/blob/main/docs/coordinator_architecture.md#conditional-decode-handshake)
+configured for remote prefill, the EPP compares the number of tokens
+missing from the chosen pod's cache with a positive `nonCachedTokens`
+threshold. For a text request, there are two outcomes.
+
+- **Below the threshold**, the Gateway forwards the request to the chosen
+  decode pod. The worker processes any uncached tokens locally and streams
+  the response. The step returns `pipeline.ErrPipelineDone`, which tells
+  the executor the request succeeded and the remaining steps can be skipped.
+- **At or above the threshold**, the router returns `204 No Content`
+  without forwarding the request. The step returns `nil`, and the executor
+  continues with encode if needed, then prefill and decode. The EPP gets
+  to make a fresh decode choice when prefill finishes.
+
+A `412 Precondition Failed` also continues the pipeline. On the [current
+router](https://github.com/llm-d/llm-d-router/blob/main/pkg/coordinator/steps/conditional_decode.go),
+it means no gate plugin handled the preference. If every probe
+comes back with a 412, check the EPP configuration.
+
+The sidecar model reaches for the same saving by a different route. Its
+`disagg-profile-handler` runs deciders that determine whether to request
+encode and prefill at all. Both designs can use the same prefix information
+and skip remote prefill. What differs is how the answer is expressed.
+The EPP tells the sidecar which workers to call through the headers it
+sets. The Coordinator sees either the worker's response or a status code
+telling it to continue. The step doesn't need to know how the EPP reached
+its decision.
+
+Each time the EPP defers, the probe adds a round trip before prefill.
+Measure how often the decode worker serves a request directly and how much
+time that saves before enabling the step for a workload.
+
+### Preventing redundant tokenization
+
+Tokenization happens more often than the phase count suggests. Precise
+prefix-cache scoring needs token IDs, so the EPP may tokenize the prompt
+to pick a pod. If the worker then receives only the original chat
+messages, it has to apply the chat template and tokenize the same prompt
+again. Repeat that for each phase and a single request can produce the
+same token array several times.
+
+The Coordinator's `render` step gets the prompt token IDs from a rendering
+service and puts them on `RequestContext`. Keeping the exact sequence
+between steps also matters for callers such as reinforcement learning
+loops, where converting tokens to text and back can change the sequence.
+How much work the workers can skip depends on how those IDs travel over
+the wire.
+
+- **Keep the client's API.** The default `worker_format` is
+  `passthrough`. For [eligible text requests](https://github.com/llm-d/llm-d-router/blob/56d6008819b702c424dbfff308e82e40963acd37/pkg/coordinator/steps/utils.go#L835-L846)
+  on the Chat Completions, Responses and Messages APIs, the prefill and
+  decode steps can set `forward_prompt_token_ids` to pass the IDs to
+  vLLM in `kv_transfer_params.prompt_token_ids`. The `/v1/completions`
+  endpoint already accepts an array of token IDs in `prompt`.
+- **Send tokens and preprocessed media.** With the experimental
+  `worker_format: tokens`, encode and prefill can call
+  `/inference/v1/generate` with token IDs and media features. These phases
+  return transfer metadata, so they don't have to produce user-visible
+  text. This format requires `render`. Older configurations used
+  `use_openai_format: false` for the same setting.
+
+Decode and conditional decode keep the client's original API path
+regardless of `worker_format`. A chat client still gets text back. Passing
+token IDs between steps is one part of supporting callers that need
+token IDs all the way through to the output.
+
+For the two images in our example, the choice of format also determines
+how much data crosses the network. In the
+[format comparison](https://github.com/llm-d/llm-d-router/blob/main/docs/coordinator_architecture.md#format-tradeoff),
+a single 200x300 JPEG produced a roughly 16 KB Chat Completions body.
+Sending the vision preprocessor's output instead grew the body to about
+1.1 MB. At 1080p the preprocessed request was about 21 MB with the tested
+pixel limit. The worker avoids preprocessing the image again, but the
+larger transfer takes time too.
+
+## Benchmarks: cost and payoff
+
+Moving orchestration off the decode pod changes the number of trips through
+the Gateway. On the sidecar path, one scheduling cycle covers the whole
+request. With the Coordinator, a prefill/decode request takes two scheduling
+cycles. Our two images would add two more calls that can run in parallel.
+A conditional decode probe could finish the request in one cycle or add
+another call before prefill.
+
+To compare the two paths, we required remote prefill on every request.
+The sidecar used `always-disagg-pd-decider` and the Coordinator ran a
+prefill/decode pipeline without `conditional-decode`. We wanted to know
+how much the later decode choice helps when the pool is busy, and what
+the extra scheduling call costs when there's only one pod to choose from.
+
+### Where deferred decoding wins
+
+While the prompt is in prefill, a decode worker may finish a few streams
+and free up KV cache space. The
+[coord-disaggregation guide](https://github.com/llm-d/llm-d/tree/main/guides/coord-disaggregation#deferred-decoding-under-heavy-multimodal-load-qwen3-vl-235b-h200)
+tests what happens when that change in load is large enough to affect
+hundreds of requests at once.
+
+We ran `Qwen/Qwen3-VL-235B-A22B-Instruct` on four nodes with eight H200s
+each (TP=8, two prefill and two decode pods, NIXL over GKE multi-network
+RDMA). Both paths used the same Gateway, EPP image and scheduling
+profiles. Both ran prefill then decode without a separate encode stage.
+
+Each request carried about 300 text tokens and 1-14 synthetic images at
+360p or 1080p. We sampled output lengths from a log-normal distribution
+with a mean of 2,500 tokens and capped them at 11,000. That gave us
+roughly a tenfold spread in both KV cache footprint and time spent on
+a decode pod. We released the requests in bursts of 300 to 420, pushing
+both decode pods to 85-100% KV cache utilization.
+
+Each cell shows **sidecar / Coordinator**, averaged over two runs with
+the same workload seed on both paths. E2E is end-to-end request latency
+and TPOT is time per output token.
+
+| Burst size | Throughput (req/s) | Mean E2E (s) | Mean TTFT (s) | P99 TTFT (s) | Mean TPOT (ms) |
+|---|---|---|---|---|---|
+| 300 | 0.93 / **1.03** | 137 / **124** | 45.9 / **41.8** | 92 / **90** | 44.0 / 44.6 |
+| 360 | 1.01 / **1.06** | 150 / **143** | 55.0 / **52.6** | 115 / **106** | 46.1 / 46.6 |
+| 420 | 1.05 / **1.15** | 171 / **154** | 64.1 / **61.1** | 147 / **124** | 52.1 / **45.7** |
+
+<p float="left">
+  <img src="https://raw.githubusercontent.com/llm-d/llm-d/main/guides/coord-disaggregation/benchmark-results/2Px8GPU_2Dx8GPU_Qwen3-VL-235B-A22B_burst/2p2d_throughput.png" alt="2P/2D burst: throughput" width="45%" />
+  <img src="https://raw.githubusercontent.com/llm-d/llm-d/main/guides/coord-disaggregation/benchmark-results/2Px8GPU_2Dx8GPU_Qwen3-VL-235B-A22B_burst/2p2d_latency.png" alt="2P/2D burst: latency" width="45%" />
+</p>
+<p float="left">
+  <img src="https://raw.githubusercontent.com/llm-d/llm-d/main/guides/coord-disaggregation/benchmark-results/2Px8GPU_2Dx8GPU_Qwen3-VL-235B-A22B_burst/2p2d_decode_imbalance.png" alt="2P/2D burst: per-pod decode imbalance" width="60%" />
+</p>
+
+Throughput rose 4-10% and mean E2E latency fell 5-10% across the three
+burst sizes. At 420 requests, mean completion time fell from 171 to 154
+seconds, p99 TTFT from 147 to 124 seconds and mean TPOT from 52.1 to
+45.7 ms.
+
+The per-pod traces show why. Under the sidecar the two decode pods started
+level and drifted apart as short requests finished. The gap reached 71
+running requests. One pod exhausted its KV cache with 84 requests queued
+behind it while the other drained. Under the Coordinator the two stayed
+within about 15 in-flight requests of each other for the whole burst.
+
+In both cases the EPP's `active-request-scorer` counts a request as soon
+as it assigns it. At the start of the burst the EPP had an accurate count.
+What it couldn't know was which requests would finish while the next
+prompt was still in prefill. The later decision helps when decode is
+contended, requests differ enough that equal counts translate into
+unequal loads, and many placements would otherwise be made at once.
+
+Two other configurations illustrate those limits. With fixed 6,000-token
+outputs, 1-12 images at 1080p and 50 to 300 requests in flight in a
+closed loop, throughput and mean E2E latency stayed within about 2% on the
+same two prefill and two decode pods. With one prefill and three decode
+pods, the Coordinator spread the work more evenly but prefill limited
+throughput. The extra scheduling call added 4-8% to TTFT.
+
+### What the extra hop costs
+
+The [single-request sweeps](https://github.com/llm-d/llm-d/tree/main/guides/coord-disaggregation#benchmark)
+remove the benefit of a later choice by giving the EPP a single decode
+pod. The concurrent test puts both paths under load with six decode pods.
+
+**Single requests on `openai/gpt-oss-120b`.** We used five H200s, one
+for prefill (TP=1) and four for decode (TP=4). We pinned each pod to the
+same node across runs.
+
+With 1 to 1,000 prompt tokens and a 20-token output, median TTFT was
+1.8-4.8% higher with the Coordinator. At 10 tokens it rose from 38.51 to
+40.36 ms. Median request latency differed by 0.2-1.5% and median
+inter-token latency (ITL) by at most 0.7%.
+
+<p float="left">
+  <img src="https://raw.githubusercontent.com/llm-d/llm-d/main/guides/coord-disaggregation/benchmark-results/inconcurrent_var_prompt_always_disaggr_pinned/ttft_distribution.png" alt="Varying input length: TTFT distribution" width="45%" />
+  <img src="https://raw.githubusercontent.com/llm-d/llm-d/main/guides/coord-disaggregation/benchmark-results/inconcurrent_var_prompt_always_disaggr_pinned/request_latency_distribution.png" alt="Varying input length: request latency distribution" width="45%" />
+</p>
+
+With 250 input tokens and 100 to 2,500 output tokens, median TTFT rose
+by 1.6-4.9% (0.8-2.4 ms). Median request latency differed by at most
+0.9% and median ITL by at most 0.35%.
+
+<p float="left">
+  <img src="https://raw.githubusercontent.com/llm-d/llm-d/main/guides/coord-disaggregation/benchmark-results/inconcurrent_var_output_always_disaggr_pinned/ttft_distribution.png" alt="Varying output length: TTFT distribution" width="45%" />
+  <img src="https://raw.githubusercontent.com/llm-d/llm-d/main/guides/coord-disaggregation/benchmark-results/inconcurrent_var_output_always_disaggr_pinned/request_latency_distribution.png" alt="Varying output length: request latency distribution" width="45%" />
+</p>
+
+**Concurrent load on `deepseek-ai/DeepSeek-V2`.** We used 56 H200s across
+four prefill pods (TP=8) and six decode pods (TP=4). The [published results](https://github.com/dmitripikus/coordinator-performance/blob/main/pd-comparison-analysis/6Dx4GPU_4Px8GPU_DeepSeek-V2_concurrent/coord_vs_sidecar_random_spikes_summary.md#results)
+cover 10 concurrency levels from 50 to 500 after warmup. The `inference-perf`
+`random_spikes` scenario used 1,000 input tokens and 1,500 output tokens per
+request. All requests succeeded on both paths.
+
+- At 50 concurrent requests, median request latency was about 10% lower
+  and median TTFT about 12% lower with the Coordinator. At 100 concurrent
+  requests they were about 7% and 10% lower.
+- From 150 to 500 concurrent requests, median request latency differed by less
+  than 2% at every level. Median TTFT moved in both directions. At 150 concurrent
+  requests it rose from 576 to 615 ms with the Coordinator. At 200 it fell from
+  758 to 721 ms.
+
+<p float="left">
+  <img src="https://raw.githubusercontent.com/llm-d/llm-d/main/guides/coord-disaggregation/benchmark-results/6Dx4GPU_4Px8GPU_DeepSeek-V2_concurrent/ttft_distribution.png" alt="Concurrent stress spikes: TTFT distribution" width="45%" />
+  <img src="https://raw.githubusercontent.com/llm-d/llm-d/main/guides/coord-disaggregation/benchmark-results/6Dx4GPU_4Px8GPU_DeepSeek-V2_concurrent/request_latency_distribution.png" alt="Concurrent stress spikes: request latency distribution" width="45%" />
+</p>
+
+The largest increase in median TTFT in the single-request sweeps was
+2.4 ms. In a shared deployment the time a request spends waiting for
+a worker can be much larger. Plot the queues and KV cache use for each
+decode pod separately. A single queue depth for the pool would have hidden
+the imbalance in the 420-request burst.
+
+### What the numbers don't cover
+
+The comparisons above leave two questions open. How often does
+`conditional-decode` save enough work to pay for the probes that defer?
+For multimodal requests, how much of the preprocessing time saved by
+`worker_format: tokens` goes into moving the processed images?
+
+One other finding deserves a closer look. The gap between p90 and p10
+inter-token latency was wider with the Coordinator on the input-length
+sweep (2.4-3.2 ms versus 0.8-1.5 ms). The output-length sweep also showed
+a heavier tail. We haven't isolated the cause.
+
+### What we measured in production
+
+In [CurveBender](https://llm-d.ai/blog/running-llm-d-in-production), an
+internal pilot at IBM Research and Red Hat, we use the Coordinator to
+serve GLM-5.3 and DeepSeek-V4.1-Flash. On GLM-5.3 we rolled out the
+Coordinator, a CPU tokenizer pool and token ID forwarding together.
+Estimated mean TTFT fell from 2.15 to 1.64 seconds. We compared the
+router's measurement before the rollout with the sum of mean render time,
+prefill time and decode-router TTFT afterward. Traffic differed across
+the two days, so we can't isolate the contribution of any one change.
+
+We could isolate token ID forwarding in staging. With a 300,000-token
+prefix and four concurrent sessions, forwarding the rendered token IDs
+cut median TTFT from 3.16 to 2.14 seconds. Both configurations used the
+same engines and the [routing sidecar](https://github.com/llm-d/llm-d-router/pull/3706).
+That 32% reduction measures the value of reusing the IDs on the text path.
+
+One consequence of choosing workers independently showed up in staging.
+A request could finish prefill and then time out waiting for a decode
+slot. By then the GPUs had already processed the prompt. If you limit
+concurrency separately at each stage, track how often that happens.
+The decode router's clock starts after render and prefill. The
+[Coordinator's TTFT metric](https://github.com/llm-d/llm-d-router/blob/main/docs/metrics.coord.md#metrics-catalog)
+includes both, though for streaming responses it stops at the first
+response body byte, which can precede the first generated token.
+
+## What this unlocks
+
+The two images we started with needed parallel calls inside one step.
+The follow-up question needed a way to end the pipeline early. Both fit
+the current `Step` interface. The executor can also
+[retry certain failed steps](https://github.com/llm-d/llm-d-router/blob/main/docs/coordinator_architecture.md#step-re-runs)
+on supported gRPC paths before sending a response byte.
+
+Four possible extensions would take the pipeline further.
+
+- **Cycles and conditionals in the pipeline.** An agent may need to call a
+  tool only if the model requests it, then run the model again with the
+  result. Repeating that sequence until a final answer or a hard iteration
+  cap would require changes to the executor and the `Step` contract.
+- **Request migration.** Before evicting a request, could we move it to a
+  sibling pod with a warm prefix cache? The Coordinator already holds the
+  cross-phase state on `RequestContext`. It would also need to coordinate
+  cancellation and resumption across workers.
+- **Steps that aren't inference phases.** The same executor could call a
+  guardrail or tool endpoint. Like `render`, such a step could use the
+  request context without going through a model scheduling cycle.
+- **WebSocket sessions.** Once a connection upgrades, `ext_proc` has no
+  decision point for each frame. A standalone Coordinator could manage
+  the session and ask the EPP for a worker when a new turn arrives. This
+  is the least settled of the four ideas.
+
+## What's next
+
+If you're deploying llm-d, the
+[Coordinator disaggregation guide](https://github.com/llm-d/llm-d/tree/main/guides/coord-disaggregation)
+walks through the worker pools, routing profiles and pipeline for a
+multimodal deployment. Start with the steps your workload needs. For a
+text-only service, the P/D example shows which steps you can leave out.
+
+If you're adding a phase, start with the data it needs from earlier steps
+and what it must leave for the next one. For our two images, that boundary
+was the media entries in and the encoder transfer parameters out.
+The [Coordinator architecture guide](https://github.com/llm-d/llm-d-router/blob/main/docs/coordinator_architecture.md)
+covers the `RequestContext` fields, connector protocols, EPP integration
+and a complete example of writing and registering a step.
+
+## Acknowledgments
+
+One of the early proposals that shaped the Coordinator architecture was [Evolution of Disaggregated Scheduling](https://docs.google.com/document/d/1qsPx5fvNp1uYehG6VIy4jqLU2ndmMZGjXkmDMeOO7H0/edit) by [Abdullah Gharaibeh](https://github.com/ahg-g) and [Clayton Coleman](https://github.com/smarterclayton). They outlined a separation of concerns between coordination and endpoint picking, with the scheduler either in the request path or operating as an external service. The Coordinator described here adopts the first approach.

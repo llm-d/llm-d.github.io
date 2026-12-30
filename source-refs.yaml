@@ -122,3 +122,27 @@ releases:
     llm-d/llm-d-kv-cache: v0.9.0
     llm-d/llm-d-batch-gateway: v0.6.0
     llm-d/llm-d-async: v0.10.0
+
+  # https://github.com/llm-d/llm-d/releases/tag/v1.1.0
+  #
+  # 1.1 keeps the alignment 1.0 introduced, with one documented exception:
+  # llm-d-benchmark stays at v1.0.0 because no v1.1.0 was cut for it this cycle
+  # (its newest release is v1.0.0, from 2026-10-16), so the aligned-minor rule
+  # does not hold for it. The release notes record this under "Version alignment
+  # exceptions"; it is an exception, not an oversight.
+  #
+  # The three router artifacts in the component table — endpoint-picker,
+  # disagg-sidecar and coordinator — are all built from llm-d-router, so they
+  # share that repo's single ref.
+  #
+  # Cut from the v1.1.0 tag, which is the head of release-1.1: unlike 1.0, this
+  # release needed no cherry-pick after tagging, so tag and branch agree.
+  "1.1":
+    llm-d/llm-d: v1.1.0
+    llm-d/llm-d-router: v1.1.0
+    llm-d/llm-d-async: v1.1.0
+    llm-d/llm-d-autoscaling: v1.1.0
+    llm-d/llm-d-batch-gateway: v1.1.0
+    llm-d/llm-d-benchmark: v1.0.0
+    llm-d/llm-d-kv-cache: v1.1.0
+    llm-d/llm-d-prism: v1.1.0
