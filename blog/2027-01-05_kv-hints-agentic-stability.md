@@ -13,7 +13,7 @@ tags: [blog, kv-cache, scheduling, agentic-inference]
 
 # ThunderAgent and KV Hints for a Stable Agentic Fleet in llm-d
 
-This post shares our hypotheses, our experiment design and our early results on keeping an agentic fleet stable under load. The work is a proof of concept. It is not merged in llm-d. If you want to help design and build it, join us in [SIG Agentic Inference](https://github.com/llm-d/llm-d/blob/main/SIGS.md#sig-agentic-inference) and [SIG Router](https://github.com/llm-d/llm-d/blob/main/SIGS.md#sig-router-formerly-inference-scheduler).
+This post shares our hypotheses, our experiment design and our early results on keeping an agentic fleet stable under load. The ThunderAgent plugin is in the llm-d router today as an experimental plugin. The KV hints are a proof of concept and are not merged. If you want to help design and build it, join us in [SIG Agentic Inference](https://github.com/llm-d/llm-d/blob/main/SIGS.md#sig-agentic-inference) and [SIG Router](https://github.com/llm-d/llm-d/blob/main/SIGS.md#sig-router-formerly-inference-scheduler).
 
 Agents pause and come back with long contexts. If the engine has evicted a session's KV cache by then, it must compute that context again. On a busy fleet this feeds on itself. Recompute slows the engines, queues grow, and throughput collapses.
 
@@ -183,7 +183,7 @@ LRU spreads the pain. Every session loses its cache, so the median turn waits mi
 
 Hints cut that to about 9 minutes, and throughput rose 10%. We think the reason is that room frees up sooner. With hints, more of each prompt comes from cache, so turns finish faster and waiting sessions get in earlier. We did not measure this directly. The cache data at 300 developers fits: 80% to 86% of prompt tokens came from cache with hints, against 68% to 79% without.
 
-This is still not the best tail. Hints without ThunderAgent had a slowest 1% of about 4 minutes, but their median turn took about 2 minutes and throughput was 46% lower.
+Hints without ThunderAgent had a shorter tail, about 4 minutes. But that is because every turn was slow, not because the slow ones were fixed. The median turn took about 2 minutes, against 0.8 s with ThunderAgent and hints, and throughput was 46% lower.
 
 ## What did not help much
 
