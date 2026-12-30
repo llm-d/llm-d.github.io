@@ -1,5 +1,5 @@
 ---
-title: "Session Admission and KV Hints for a Stable Agentic Fleet in llm-d"
+title: "ThunderAgent and KV Hints for a Stable Agentic Fleet in llm-d"
 description: "Agents pause and come back with long contexts. We let the llm-d router decide which sessions run and which KV the engines keep, and measured the effect on six B200 engines."
 slug: kv-hints-agentic-stability
 date: 2027-01-05T09:00
@@ -11,7 +11,7 @@ authors:
 tags: [blog, kv-cache, scheduling, agentic-inference]
 ---
 
-# Session Admission and KV Hints for a Stable Agentic Fleet in llm-d
+# ThunderAgent and KV Hints for a Stable Agentic Fleet in llm-d
 
 This post shares our hypotheses, our experiment design and our early results on keeping an agentic fleet stable under load. The work is a proof of concept. It is not merged in llm-d. If you want to help design and build it, join us in [SIG Agentic Inference](https://github.com/llm-d/llm-d/blob/main/SIGS.md#sig-agentic-inference) and [SIG Router](https://github.com/llm-d/llm-d/blob/main/SIGS.md#sig-router-formerly-inference-scheduler).
 
@@ -25,9 +25,9 @@ Our hypothesis is that the router can help, because it sees sessions and the eng
 We tested this on six engines by replaying recorded coding-agent sessions. These are the early results.
 
 - **Plain LRU eviction has a cliff.** Its throughput fell by 64% between 240 and 360 active developers.
-- **Limiting sessions removed most of the cliff.** At 360 developers, the router's ThunderAgent plugin delivered 2.7 times the throughput of LRU.
-- **Hints added to it.** ThunderAgent with CPU and GPU hints beat ThunderAgent alone in all four runs where we tested both. The gain was 8% to 19%.
-- **ThunderAgent trades tail latency for stability.** It kept the median time to first token near 1 s at 360 developers. But the slowest 1% of turns waited about 17 minutes. Hints cut that to about 9 minutes.
+- **ThunderAgent keeps the fleet stable.** This router plugin limits how many sessions run at once. At 360 developers it delivered 2.7 times the throughput of LRU, and the median time to first token was 1.2 s instead of 3.6 minutes.
+- **The cost is tail latency.** ThunderAgent makes some sessions wait in the router until their engine has room. The slowest 1% of turns waited about 17 minutes, against 8 for LRU.
+- **Adding KV hints improved both.** With CPU and GPU hints, ThunderAgent's throughput rose 8% to 19% across all four runs. At 360 developers, the wait of the slowest 1% fell to about 9 minutes.
 
 You can also write your own policy. The section "Try your own policy" shows how.
 
@@ -177,7 +177,13 @@ ThunderAgent does most of the work here. Adding both hints to it gained 10%.
 
 So hints have a load limit. A hint only changes which KV is evicted first. It adds no cache, so past some load the protected sessions evict each other. Below the limit, hints can stand in for session admission. Above it, the engines need fewer sessions running at once, and only the router can do that.
 
-ThunderAgent has a cost. It keeps the engines healthy by making some sessions wait. The slowest 1% of its turns waited about 17 minutes. With both hints, that fell to about 9 minutes.
+### Why ThunderAgent hurts the tail, and why hints help
+
+LRU spreads the pain. Every session loses its cache, so the median turn waits minutes. ThunderAgent concentrates it. Admitted sessions run at full speed, and when an engine is full, a paused session waits until its own engine has room. In our setup that wait can last up to 30 minutes. So the median turn takes about a second, and the slowest 1% wait about 17 minutes.
+
+Hints cut that to about 9 minutes, and throughput rose 10%. We think the reason is that room frees up sooner. With hints, more of each prompt comes from cache, so turns finish faster and waiting sessions get in earlier. We did not measure this directly. The cache data at 300 developers fits: 80% to 86% of prompt tokens came from cache with hints, against 68% to 79% without.
+
+This is still not the best tail. Hints without ThunderAgent had a slowest 1% of about 4 minutes, but their median turn took about 2 minutes and throughput was 46% lower.
 
 ## What did not help much
 
