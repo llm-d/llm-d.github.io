@@ -2,11 +2,12 @@
 title: "Session Admission and KV Hints for a Stable Agentic Fleet in llm-d"
 description: "Agents pause and come back with long contexts. We let the llm-d router decide which sessions run and which KV the engines keep, and measured the effect on six B200 engines."
 slug: kv-hints-agentic-stability
-date: 2026-12-17T09:00
+date: 2027-01-05T09:00
 authors:
   - kaushikmitra
   - hyunkyunmoon
   - animeshtrivedi
+  - zetxqx
 tags: [blog, kv-cache, scheduling, agentic-inference]
 ---
 
@@ -174,7 +175,7 @@ Hints alone soften the collapse. They do not prevent it. With CPU and GPU hints 
 
 ThunderAgent does most of the work here. Adding both hints to it gained 10%.
 
-So hints have a load limit. Below it, they can stand in for session admission. Above it, the engines need fewer sessions running at once, and only the router can do that.
+So hints have a load limit. A hint only changes which KV is evicted first. It adds no cache, so past some load the protected sessions evict each other. Below the limit, hints can stand in for session admission. Above it, the engines need fewer sessions running at once, and only the router can do that.
 
 ThunderAgent has a cost. It keeps the engines healthy by making some sessions wait. The slowest 1% of its turns waited about 17 minutes. With both hints, that fell to about 9 minutes.
 
@@ -259,6 +260,7 @@ The prototype plugin is on [this branch](https://github.com/kaushikmitr/llm-d-in
 - **The load label is rough.** Draws at the same label differ in offered work, so only comparisons inside one draw are fair. We ran LRU at 270 and 330 developers on one draw only, so we cannot say exactly where its cliff starts.
 - **No plain flow control arm.** We did not test the router's flow control without ThunderAgent.
 - **One background mix.** We chose the share and size of the background requests, and we did not vary them. A different mix could raise or lower the gain from hints.
+- **One lease length and one CPU tier size.** We did not tune either. An early [replay without GPUs](https://github.com/llm-d/llm-d.github.io/pull/568#issuecomment-8110861646) by sohom-cs suggests that the tier size matters more than the lease length.
 - **Not all of it is released.** The engines carried two open vLLM changes: [#68333](https://github.com/vllm-project/vllm/pull/68333), which accepts hints over HTTP, and [#38514](https://github.com/vllm-project/vllm/pull/38514), which adds GPU priorities. The second was installed for the runs with GPU hints and for some later runs at 300 developers. The placement plugins are a prototype.
 - **A few requests failed.** The runs with GPU hints at 300 and 360 developers had at most 7 failures each, out of more than 17,000 requests. Most were dropped connections.
 
@@ -270,7 +272,7 @@ We also want to test other kinds of agents. Multi-agent workloads are one case. 
 
 ## Acknowledgements
 
-This work builds on the ThunderAgent authors' research, the TraceLab dataset from the University of Washington, and the vLLM contributors behind the KV hint changes.
+This work builds on the ThunderAgent authors' research, the TraceLab dataset from the University of Washington, and the vLLM contributors behind the KV hint changes. We thank [sohom-cs](https://github.com/sohom-cs) for the replay study of lease length and CPU tier size.
 
 ## Appendix: results per run
 
